@@ -41,6 +41,21 @@ function readAppearanceOverride(): 'light' | 'dark' | null {
 }
 
 /**
+ * `--no-background-throttling` keeps timers and animation frames running while
+ * the window is occluded.
+ *
+ * Chromium throttles background pages to roughly one timer per second and
+ * pauses `requestAnimationFrame` entirely. That is the right behaviour for a
+ * real background window, but it makes the window useless as a measurement
+ * surface: the startup timeline would measure Chromium's throttling policy
+ * instead of the app. The cold-start harness passes this flag; the shipped
+ * app does not.
+ */
+function readBackgroundThrottlingOverride(): boolean {
+  return !process.argv.includes('--no-background-throttling')
+}
+
+/**
  * Screen capture for the visual-regression baseline. After the renderer reports
  * its first frame we freeze animations, grab the page and quit.
  */
@@ -150,7 +165,8 @@ export function createMainWindow(): BrowserWindow {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      backgroundThrottling: readBackgroundThrottlingOverride()
     }
   })
 

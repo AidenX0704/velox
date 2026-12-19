@@ -64,6 +64,10 @@ const api: VeloxAPI = {
     getInfo: () => invokeWhenReady<AppInfo>(ipcChannels.app.getInfo),
     getPendingOpenFile: () => invokeWhenReady<string | null>(ipcChannels.app.getPendingOpenFile),
     reportReady: () => invokeWhenReady<void>(ipcChannels.app.reportReady),
+    reportDocumentVisible: (path?: string) =>
+      invokeWhenReady<void>(ipcChannels.app.reportDocumentVisible, path),
+    reportStartupMark: (name: string) =>
+      invokeWhenReady<void>(ipcChannels.app.reportStartupMark, name),
     // Parsed in the main process: a sandboxed preload cannot see the app argv.
     getLaunchOptions: () => invokeWhenReady<LaunchOptions>(ipcChannels.app.getLaunchOptions),
     getPathForFile: (file) => webUtils.getPathForFile(file),

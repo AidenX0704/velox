@@ -17,7 +17,12 @@ import { ShellService } from '../services/shell-service'
 import { UpdaterService } from '../services/updater-service'
 import { WorkspaceService } from '../services/workspace-service'
 import { WorkspaceStateService } from '../services/workspace-state-service'
-import { getPendingOpenFile, markRendererReady } from '../bootstrap/create-app'
+import {
+  getPendingOpenFile,
+  markDocumentVisible,
+  markRendererReady,
+  markStartup
+} from '../bootstrap/create-app'
 import { saveStoredAppearance } from '../windows/window-state'
 
 export interface MainServices {
@@ -56,6 +61,12 @@ export function registerIpc(services: MainServices): void {
   registerIpcHandler(ipcChannels.app.getPendingOpenFile, schemas.empty, () => getPendingOpenFile())
   registerIpcHandler(ipcChannels.app.reportReady, schemas.empty, () => {
     markRendererReady()
+  })
+  registerIpcHandler(ipcChannels.app.reportDocumentVisible, schemas.optionalPath, (path) => {
+    markDocumentVisible(path ?? undefined)
+  })
+  registerIpcHandler(ipcChannels.app.reportStartupMark, schemas.nonEmptyString, (name) => {
+    markStartup(name)
   })
 
   // Launch switches that affect rendering (visual regression, screenshots).

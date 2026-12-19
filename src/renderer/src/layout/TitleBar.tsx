@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Dropdown, Input, Tooltip } from '../ui'
+import { Dropdown, Input } from '../ui'
 import {
   IconCaseSensitive,
   IconChevronDown,
@@ -245,21 +245,16 @@ export function TitleBar({
       <div className="titlebar-drag-region" aria-hidden="true" />
       <nav className="titlebar-menu" aria-label="应用菜单">
         {workspaceAvailable ? (
-          <Tooltip
-            content={explorerVisible ? '隐藏资源管理器' : '显示资源管理器'}
-            position="bottom"
+          <button
+            className="titlebar-explorer-toggle"
+            type="button"
+            aria-label={explorerVisible ? '隐藏资源管理器' : '显示资源管理器'}
+            aria-pressed={explorerVisible}
+            data-active={explorerVisible}
+            onClick={onToggleExplorer}
           >
-            <button
-              className="titlebar-explorer-toggle"
-              type="button"
-              aria-label={explorerVisible ? '隐藏资源管理器' : '显示资源管理器'}
-              aria-pressed={explorerVisible}
-              data-active={explorerVisible}
-              onClick={onToggleExplorer}
-            >
-              <IconSidebar />
-            </button>
-          </Tooltip>
+            <IconSidebar />
+          </button>
         ) : null}
         <Dropdown
           trigger="custom"

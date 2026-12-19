@@ -3,9 +3,9 @@ import { getCodeLanguageMeta } from '../markdown/codeLanguage'
 import { writeClipboardText } from '../services/clipboard'
 
 export const codeBlockSelectors = {
-  root: '.markdown-code-block',
+  root: '.md-code',
   action: '[data-code-action]',
-  editorLayer: '.markdown-code-editor-layer[data-raw-code]',
+  editorLayer: '.md-code__editor[data-raw-code]',
   rawCode: '[data-raw-code]'
 } as const
 

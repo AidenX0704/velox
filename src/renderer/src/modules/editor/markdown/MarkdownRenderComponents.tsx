@@ -7,20 +7,14 @@ import {
   type DocumentImageContext
 } from '../services/documentImage'
 import type { MarkdownFrontmatterEntry } from './pipeline'
+import { getCalloutLabel } from './callouts'
 
 // The type lives in the React-free pipeline module so the Markdown worker can
 // use it without pulling React into its bundle.
 export type { MarkdownFrontmatterEntry }
 
-const githubAlertLabels: Record<string, string> = {
-  note: 'Note',
-  tip: 'Tip',
-  important: 'Important',
-  warning: 'Warning',
-  caution: 'Caution'
-}
-
-const githubAlertPattern = /\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/i
+/** `[!NOTE]` optionally followed by a custom title on the same line. */
+const githubAlertPattern = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(.*)$/i
 
 type CodeBlockPreProps = React.ComponentProps<'pre'> & { showLineNumbers?: boolean }
 
@@ -35,11 +29,19 @@ export function CodeBlockPre({
     return createElement('pre', props, children)
   }
 
-  const codeProps = codeElement.props as { className?: string; children?: ReactNode }
+  const codeProps = codeElement.props as {
+    className?: string
+    children?: ReactNode
+    dataCodeMeta?: string
+    'data-code-meta'?: string
+  }
   const language = /language-([\w-]+)/.exec(codeProps.className ?? '')?.[1]
   const code = extractText(codeProps.children).replace(/\n$/, '')
+  // The pipeline carries the fence metadata through as `dataCodeMeta`; the
+  // kebab spelling is accepted too so the renderer survives either shape.
+  const meta = codeProps.dataCodeMeta ?? codeProps['data-code-meta']
 
-  return <CodeBlock code={code} language={language} showLineNumbers={showLineNumbers} />
+  return <CodeBlock code={code} language={language} showLineNumbers={showLineNumbers} meta={meta} />
 }
 
 export function SafeLink(props: React.ComponentProps<'a'>): ReactElement {
@@ -56,12 +58,40 @@ export function SafeLink(props: React.ComponentProps<'a'>): ReactElement {
   )
 }
 
-export function MarkdownTable(props: React.ComponentProps<'table'>): ReactElement {
+/** Above this many body rows the table scrolls inside its own frame. */
+const tallTableRowThreshold = 8
+
+export function MarkdownTable({ children, ...props }: React.ComponentProps<'table'>): ReactElement {
+  const rowCount = countBodyRows(children)
+  const scrollerClassName =
+    rowCount > tallTableRowThreshold ? 'md-table-wrap md-table-wrap--tall' : 'md-table-wrap'
+
   return (
-    <div className="markdown-table-scroller">
-      <table {...props} />
+    <div className={scrollerClassName}>
+      <table
+        {...props}
+        className={['md-table', 'md-table--key', props.className].filter(Boolean).join(' ')}
+      >
+        {children}
+      </table>
     </div>
   )
+}
+
+function countBodyRows(children: ReactNode): number {
+  const list = Array.isArray(children) ? children : [children]
+
+  for (const child of list) {
+    if (!isValidElement<{ children?: ReactNode }>(child) || child.type !== 'tbody') {
+      continue
+    }
+
+    const rows = Array.isArray(child.props.children) ? child.props.children : [child.props.children]
+
+    return rows.filter((row) => isValidElement(row) && (row as ReactElement).type === 'tr').length
+  }
+
+  return 0
 }
 
 type MarkdownImageProps = React.ComponentProps<'img'> & DocumentImageContext
@@ -121,22 +151,173 @@ export function MarkdownImage({
 }
 
 export function MarkdownBlockquote(props: React.ComponentProps<'blockquote'>): ReactElement {
-  const text = extractText(props.children).trimStart()
-  const match = githubAlertPattern.exec(text)
+  const marker = readAlertMarker(props.children)
 
-  if (!match || match.index !== 0) {
+  if (!marker) {
     return <blockquote {...props} />
   }
 
-  const alertType = match[1].toLowerCase()
-  const content = removeFirstAlertMarker(props.children)
+  const label = getCalloutLabel(marker.type)
 
   return (
-    <aside className={`markdown-alert markdown-alert-${alertType}`} role="note">
-      <div className="markdown-alert-title">{githubAlertLabels[alertType]}</div>
-      <div className="markdown-alert-content">{content}</div>
+    <aside className={`md-callout md-callout--${marker.type}`} role="note">
+      <div className="md-callout__title">
+        <span className="md-callout__icon" aria-hidden="true" />
+        <span className="md-callout__label">{label}</span>
+        {marker.title ? (
+          <>
+            <span className="md-callout__separator" aria-hidden="true">
+              ·
+            </span>
+            <span className="md-callout__custom">{marker.title}</span>
+          </>
+        ) : null}
+      </div>
+      <div className="md-callout__body">{marker.remaining}</div>
     </aside>
   )
+}
+
+/**
+ * Reads a GitHub-style alert marker from the first paragraph of a blockquote.
+ *
+ * `> [!NOTE]` marks a note; anything left on that same line is the custom
+ * title (GitHub treats the rest of the line as the title, not as body text).
+ * The marker line is removed from the body so it never shows up twice.
+ */
+function readAlertMarker(children: ReactNode): {
+  type: string
+  title?: string
+  remaining: ReactNode[]
+} | null {
+  const list = Array.isArray(children) ? children : [children]
+  const paragraphIndex = findFirstParagraphIndex(list)
+
+  if (paragraphIndex === -1) {
+    return null
+  }
+
+  const paragraph = list[paragraphIndex] as ReactElement<{ children?: ReactNode }>
+  const paragraphChildren = Array.isArray(paragraph.props.children)
+    ? paragraph.props.children
+    : [paragraph.props.children]
+  const leadingIndex = findLeadingTextIndex(paragraphChildren)
+
+  if (leadingIndex === -1) {
+    return null
+  }
+
+  const { firstLine, rest } = splitFirstLine(paragraphChildren.slice(leadingIndex))
+  const match = githubAlertPattern.exec(firstLine)
+
+  if (!match) {
+    return null
+  }
+
+  const remaining = [
+    ...list.slice(0, paragraphIndex),
+    ...(rest.length === 0 ? [] : [cloneElement(paragraph, undefined, rest)]),
+    ...list.slice(paragraphIndex + 1)
+  ]
+
+  return {
+    type: match[1].toLowerCase(),
+    title: match[2].trim() || undefined,
+    remaining
+  }
+}
+
+/**
+ * Splits a paragraph into its first line and the rest.
+ *
+ * The first line carries the alert marker and the custom title; inline
+ * elements that sit on that line are folded into the title as plain text
+ * (GitHub renders alert titles as plain text too).
+ */
+function splitFirstLine(children: ReactNode[]): { firstLine: string; rest: ReactNode[] } {
+  const firstLineParts: string[] = []
+  const rest: ReactNode[] = []
+  let inFirstLine = true
+
+  for (const node of children) {
+    if (!inFirstLine) {
+      rest.push(node)
+      continue
+    }
+
+    if (typeof node === 'string') {
+      const newlineIndex = node.indexOf('\n')
+
+      if (newlineIndex === -1) {
+        firstLineParts.push(node)
+        continue
+      }
+
+      firstLineParts.push(node.slice(0, newlineIndex))
+      inFirstLine = false
+
+      const tail = node.slice(newlineIndex + 1)
+
+      if (tail !== '') {
+        rest.push(tail)
+      }
+
+      continue
+    }
+
+    if (isValidElement(node)) {
+      firstLineParts.push(extractText(node))
+      continue
+    }
+  }
+
+  return { firstLine: firstLineParts.join(''), rest }
+}
+
+/**
+ * The blockquote carries whitespace text nodes between its blocks, so the
+ * first paragraph is the first *element* that has content — not simply the
+ * first child.
+ */
+function findFirstParagraphIndex(list: ReactNode[]): number {
+  for (let index = 0; index < list.length; index += 1) {
+    const candidate = list[index]
+
+    if (typeof candidate === 'string' && candidate.trim() === '') {
+      continue
+    }
+
+    if (isValidElement<{ children?: ReactNode }>(candidate) && candidate.type === 'p') {
+      return index
+    }
+
+    return -1
+  }
+
+  return -1
+}
+
+/** The marker has to sit in the first piece of text inside the paragraph. */
+function findLeadingTextIndex(children: ReactNode[]): number {
+  for (let index = 0; index < children.length; index += 1) {
+    const candidate = children[index]
+
+    if (typeof candidate === 'string') {
+      if (candidate.trim() === '') {
+        continue
+      }
+
+      return index
+    }
+
+    if (candidate === null || candidate === undefined || typeof candidate === 'boolean') {
+      continue
+    }
+
+    return -1
+  }
+
+  return -1
 }
 
 export function MarkdownFrontmatter({
@@ -172,60 +353,6 @@ export function MarkdownFrontmatter({
       ) : null}
     </section>
   )
-}
-
-function removeFirstAlertMarker(node: ReactNode): ReactNode {
-  let removed = false
-
-  const visit = (candidate: ReactNode): ReactNode => {
-    if (removed) {
-      return candidate
-    }
-
-    if (typeof candidate === 'string') {
-      const next = candidate.replace(githubAlertPattern, '')
-      removed = next !== candidate
-      return next
-    }
-
-    if (Array.isArray(candidate)) {
-      return compactReactNodes(candidate.map(visit))
-    }
-
-    if (isValidElement<{ children?: ReactNode }>(candidate)) {
-      const children = visit(candidate.props.children)
-
-      if (candidate.type === 'p' && isEmptyReactNode(children)) {
-        return null
-      }
-
-      return cloneElement(candidate, undefined, children)
-    }
-
-    return candidate
-  }
-
-  return visit(node)
-}
-
-function compactReactNodes(nodes: ReactNode[]): ReactNode[] {
-  return nodes.filter((node) => !isEmptyReactNode(node))
-}
-
-function isEmptyReactNode(node: ReactNode): boolean {
-  if (node === null || node === undefined || typeof node === 'boolean') {
-    return true
-  }
-
-  if (typeof node === 'string') {
-    return node.trim() === ''
-  }
-
-  if (Array.isArray(node)) {
-    return node.every(isEmptyReactNode)
-  }
-
-  return false
 }
 
 function getScalarFrontmatterValue(value: string | string[] | undefined): string {

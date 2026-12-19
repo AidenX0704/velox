@@ -1,0 +1,144 @@
+/*
+ * ProseMirror 编辑机制
+ * =============================================================================
+ * 这里只放「编辑器需要、但渲染层不该知道」的东西：选区外框、节点视图布局、
+ * 数学节点、图片占位。任何排印值（字号、行高、墨色、间距）都属于
+ * modules/markdown-render/content.css，不要写在这里。
+ */
+
+.preview-edit-prosemirror .ProseMirror {
+  caret-color: var(--md-text);
+}
+
+.preview-edit-prosemirror .ProseMirror ::selection {
+  background: var(--md-selection);
+}
+
+.preview-edit-prosemirror .ProseMirror-selectednode {
+  outline: 2px solid color-mix(in oklab, var(--accent-fill) 48%, transparent);
+  outline-offset: 3px;
+}
+
+/* 图片段落不能让行高撑出空隙，否则图片下方会多一条墨迹 */
+.preview-edit-prosemirror .ProseMirror p:has(> img:only-child),
+.preview-edit-prosemirror .ProseMirror p.markdown-image-paragraph {
+  line-height: 0;
+}
+
+.preview-edit-prosemirror .ProseMirror p.markdown-image-paragraph > img:not(.ProseMirror-separator) {
+  margin: 0 auto;
+}
+
+.preview-edit-prosemirror .ProseMirror .ProseMirror-separator {
+  display: inline !important;
+  border: 0 !important;
+  margin: 0 !important;
+}
+
+/* ── 任务列表：节点视图是 li > input + div ──────────────────────────── */
+
+.preview-edit-prosemirror .ProseMirror li.task-list-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5em;
+  padding-left: 0;
+  list-style: none;
+}
+
+.preview-edit-prosemirror .ProseMirror .task-list-item-checkbox {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  /* 与正文首行基线对齐；渲染层的 -1.35em 负外边距是针对内联复选框的 */
+  margin: 0.42em 0 0;
+  accent-color: var(--md-text-accent);
+  cursor: pointer;
+}
+
+.preview-edit-prosemirror .ProseMirror .task-list-item-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.preview-edit-prosemirror .ProseMirror .task-list-item-content > :first-child {
+  margin-top: 0;
+}
+
+.preview-edit-prosemirror .ProseMirror .task-list-item-content > :last-child {
+  margin-bottom: 0;
+}
+
+/* 已勾选：与渲染层的 :has(input:checked) 同一条规则，节点视图不产生 input:checked 血统，
+   所以这里按 data 属性复述一次。 */
+.preview-edit-prosemirror .ProseMirror li.task-list-item[data-task-checked='true'] {
+  color: var(--md-text-subtle);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--md-text-subtle) 72%, transparent);
+}
+
+/* ── 数学节点 ───────────────────────────────────────────────────────── */
+
+.md-math__block {
+  position: relative;
+  margin: var(--md-flow-block) 0;
+  padding: var(--md-space-5);
+  overflow-x: auto;
+  border-radius: var(--md-radius-block);
+  background: var(--md-surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--md-line);
+  text-align: center;
+}
+
+.md-math__render {
+  font-size: 1.08em;
+}
+
+.md-math__block[data-math-empty='true'] .md-math__render {
+  min-height: 1.4em;
+}
+
+/* 源码层平时收起来，光标进入或节点被选中时才出现 */
+.md-math__source {
+  display: none;
+  margin: var(--md-space-3) 0 0;
+  color: var(--md-text-subtle);
+  font-family: var(--md-font-math);
+  font-size: 0.9em;
+  line-height: 1.6;
+  text-align: center;
+  white-space: pre-wrap;
+}
+
+.md-math__block:focus-within .md-math__source,
+.md-math__block.ProseMirror-selectednode .md-math__source {
+  display: block;
+}
+
+.preview-edit-prosemirror .ProseMirror .velox-inline-math {
+  padding: 0 0.1em;
+  border-radius: 0;
+  color: var(--md-text);
+  background: transparent;
+  font-family: var(--md-font-math);
+  font-size: 1em;
+  font-style: italic;
+}
+
+/* KaTeX 在编辑器里同样需要可横向滚动的容器 */
+.katex,
+mjx-container {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 2px;
+  margin-top: -2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overflow-wrap: break-word;
+  vertical-align: middle;
+}
+
+.katex-display {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
+}

@@ -97,7 +97,8 @@ export type EditorPreferencesPatch = Partial<Omit<EditorPreferences, 'export'>> 
 export const defaultEditorPreferences: EditorPreferences = {
   showSidebar: true,
   showLineNumbers: true,
-  showCodeBlockLineNumbers: false,
+  // 设计稿把行号当作代码块的默认呈现（无行号是 `--md-code--plain` 变体）
+  showCodeBlockLineNumbers: true,
   wordWrap: true,
   editorFontSize: 15,
   editorLineHeight: 1.72,

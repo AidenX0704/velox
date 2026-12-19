@@ -350,7 +350,7 @@ function WorkspaceTreeContent({
         <div className="explorer-root-header">
           <IconFolderOpenStroked className="explorer-root-folder-icon" />
           <div className="explorer-root-copy">
-            <Typography.Text className="explorer-root-name" ellipsis={{ showTooltip: true }}>
+            <Typography.Text className="explorer-root-name" ellipsis>
               {basename(workspaceRoot)}
             </Typography.Text>
             <span className="explorer-root-meta">工作区</span>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Dropdown, Tooltip } from '../../../ui'
+import { Button, Dropdown } from '../../../ui'
 import { toggleMark } from 'prosemirror-commands'
 import type { MarkType } from 'prosemirror-model'
 import { type Command } from 'prosemirror-state'
@@ -92,99 +92,89 @@ export function TableToolbar({ view }: TableToolbarProps): React.JSX.Element {
       <div className="format-toolbar-divider" />
 
       <div className="format-toolbar-group">
-        <Tooltip content="加粗" position="bottom">
-          <Button
-            size="small"
-            theme={markActive('strong') ? 'light' : 'borderless'}
-            type={markActive('strong') ? 'primary' : 'tertiary'}
-            className="format-toolbar-btn"
-            onMouseDown={preventFocusLoss}
-            onClick={() => execMark(view.state.schema.marks.strong)}
-          >
-            <strong>B</strong>
-          </Button>
-        </Tooltip>
-        <Tooltip content="斜体" position="bottom">
-          <Button
-            size="small"
-            theme={markActive('em') ? 'light' : 'borderless'}
-            type={markActive('em') ? 'primary' : 'tertiary'}
-            className="format-toolbar-btn"
-            onMouseDown={preventFocusLoss}
-            onClick={() => execMark(view.state.schema.marks.em)}
-          >
-            <em>I</em>
-          </Button>
-        </Tooltip>
-        <Tooltip content="删除线" position="bottom">
-          <Button
-            size="small"
-            theme={markActive('strikethrough') ? 'light' : 'borderless'}
-            type={markActive('strikethrough') ? 'primary' : 'tertiary'}
-            className="format-toolbar-btn"
-            onMouseDown={preventFocusLoss}
-            onClick={() => execMark(view.state.schema.marks.strikethrough)}
-          >
-            <span className="table-toolbar-strike">S</span>
-          </Button>
-        </Tooltip>
+        <Button
+          size="small"
+          theme={markActive('strong') ? 'light' : 'borderless'}
+          type={markActive('strong') ? 'primary' : 'tertiary'}
+          className="format-toolbar-btn"
+          aria-label="加粗"
+          onMouseDown={preventFocusLoss}
+          onClick={() => execMark(view.state.schema.marks.strong)}
+        >
+          <strong>B</strong>
+        </Button>
+        <Button
+          size="small"
+          theme={markActive('em') ? 'light' : 'borderless'}
+          type={markActive('em') ? 'primary' : 'tertiary'}
+          className="format-toolbar-btn"
+          aria-label="斜体"
+          onMouseDown={preventFocusLoss}
+          onClick={() => execMark(view.state.schema.marks.em)}
+        >
+          <em>I</em>
+        </Button>
+        <Button
+          size="small"
+          theme={markActive('strikethrough') ? 'light' : 'borderless'}
+          type={markActive('strikethrough') ? 'primary' : 'tertiary'}
+          className="format-toolbar-btn"
+          aria-label="删除线"
+          onMouseDown={preventFocusLoss}
+          onClick={() => execMark(view.state.schema.marks.strikethrough)}
+        >
+          <span className="table-toolbar-strike">S</span>
+        </Button>
       </div>
 
       <div className="format-toolbar-divider" />
 
       <div className="format-toolbar-group table-toolbar-alignment" aria-label="表格列对齐">
         {(['left', 'center', 'right'] as const).map((alignment) => (
-          <Tooltip
+          <Button
             key={alignment}
-            content={`${alignment === 'left' ? '左' : alignment === 'center' ? '居中' : '右'}对齐当前列`}
-            position="bottom"
+            size="small"
+            theme={toolbarState.alignment === alignment ? 'light' : 'borderless'}
+            type={toolbarState.alignment === alignment ? 'primary' : 'tertiary'}
+            className="format-toolbar-btn table-toolbar-align-btn"
+            onMouseDown={preventFocusLoss}
+            onClick={() => execCommand(setSelectedCellsAlignment(alignment))}
+            aria-label={`${alignment === 'left' ? '左' : alignment === 'center' ? '居中' : '右'}对齐当前列`}
           >
-            <Button
-              size="small"
-              theme={toolbarState.alignment === alignment ? 'light' : 'borderless'}
-              type={toolbarState.alignment === alignment ? 'primary' : 'tertiary'}
-              className="format-toolbar-btn table-toolbar-align-btn"
-              onMouseDown={preventFocusLoss}
-              onClick={() => execCommand(setSelectedCellsAlignment(alignment))}
-              aria-label={`${alignment === 'left' ? '左' : alignment === 'center' ? '居中' : '右'}对齐当前列`}
-            >
-              <span className={`table-align-icon table-align-icon-${alignment}`} aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
-            </Button>
-          </Tooltip>
+            <span className={`table-align-icon table-align-icon-${alignment}`} aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+          </Button>
         ))}
       </div>
 
       <div className="format-toolbar-divider" />
 
       <div className="format-toolbar-group">
-        <Tooltip content="合并选中的单元格" position="bottom">
-          <Button
-            size="small"
-            theme="borderless"
-            className="format-toolbar-btn table-toolbar-text-btn"
-            disabled={!toolbarState.canMerge}
-            onMouseDown={preventFocusLoss}
-            onClick={() => execCommand(mergeCells)}
-          >
-            合并
-          </Button>
-        </Tooltip>
-        <Tooltip content="拆分当前单元格" position="bottom">
-          <Button
-            size="small"
-            theme="borderless"
-            className="format-toolbar-btn table-toolbar-text-btn"
-            disabled={!toolbarState.canSplit}
-            onMouseDown={preventFocusLoss}
-            onClick={() => execCommand(splitCell)}
-          >
-            拆分
-          </Button>
-        </Tooltip>
+        <Button
+          size="small"
+          theme="borderless"
+          className="format-toolbar-btn table-toolbar-text-btn"
+          disabled={!toolbarState.canMerge}
+          aria-label="合并选中的单元格"
+          onMouseDown={preventFocusLoss}
+          onClick={() => execCommand(mergeCells)}
+        >
+          合并
+        </Button>
+        <Button
+          size="small"
+          theme="borderless"
+          className="format-toolbar-btn table-toolbar-text-btn"
+          disabled={!toolbarState.canSplit}
+          aria-label="拆分当前单元格"
+          onMouseDown={preventFocusLoss}
+          onClick={() => execCommand(splitCell)}
+        >
+          拆分
+        </Button>
       </div>
 
       <div className="format-toolbar-divider" />

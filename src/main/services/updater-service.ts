@@ -1,10 +1,46 @@
 import { app, BrowserWindow } from 'electron'
-import { autoUpdater, type ProgressInfo, type UpdateInfo } from 'electron-updater'
+import type { ProgressInfo, UpdateInfo } from 'electron-updater'
 import { ipcChannels } from '../../shared/channels'
 import type { UpdaterStatus } from '../../shared/types'
 import { logger } from './log-service'
 
 const updateFeedUrl = process.env['VELOX_UPDATE_URL']
+
+type AutoUpdaterInstance = import('electron-updater').AppUpdater
+
+/**
+ * `electron-updater` pulls in a sizeable dependency tree. Loading it while the
+ * renderer is still parsing its entry bundle competes for the same CPU, and on
+ * a cold start that shows up as extra delay before the first frame. The
+ * updater is not needed for anything the user sees first, so it is loaded
+ * lazily and only when a check is actually requested.
+ */
+let autoUpdaterInstance: AutoUpdaterInstance | null = null
+let autoUpdaterPromise: Promise<AutoUpdaterInstance> | null = null
+
+async function loadAutoUpdater(): Promise<AutoUpdaterInstance> {
+  autoUpdaterPromise ??= import('electron-updater').then((module) => {
+    /**
+     * `electron-updater` is CommonJS. Depending on how the bundler interops a
+     * dynamic import of it, the named export may sit on `default` instead of
+     * on the namespace — reaching for `module.autoUpdater` alone yields
+     * `undefined` and the install fails with "cannot set properties of
+     * undefined".
+     */
+    const fallback = (module as { default?: { autoUpdater?: AutoUpdaterInstance } }).default
+    const instance = module.autoUpdater ?? fallback?.autoUpdater
+
+    if (!instance) {
+      throw new Error('electron-updater did not expose autoUpdater')
+    }
+
+    autoUpdaterInstance = instance
+
+    return instance
+  })
+
+  return autoUpdaterPromise
+}
 
 export class UpdaterService {
   private status: UpdaterStatus = createUpdaterStatus(
@@ -12,7 +48,17 @@ export class UpdaterService {
     app.isPackaged ? '准备检查更新' : '开发模式下不会自动检查更新'
   )
 
-  install(): void {
+  private installPromise: Promise<void> | null = null
+
+  install(): Promise<void> {
+    this.installPromise ??= this.performInstall()
+
+    return this.installPromise
+  }
+
+  private async performInstall(): Promise<void> {
+    const autoUpdater = await loadAutoUpdater()
+
     autoUpdater.logger = logger
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = true
@@ -68,6 +114,8 @@ export class UpdaterService {
     this.setStatus(createUpdaterStatus('checking', '正在检查更新'))
 
     try {
+      await this.install()
+      const autoUpdater = await loadAutoUpdater()
       await autoUpdater.checkForUpdates()
       return this.status
     } catch (error) {
@@ -99,6 +147,8 @@ export class UpdaterService {
     })
 
     try {
+      await this.install()
+      const autoUpdater = await loadAutoUpdater()
       await autoUpdater.downloadUpdate()
       return this.status
     } catch (error) {
@@ -115,7 +165,7 @@ export class UpdaterService {
       return
     }
 
-    autoUpdater.quitAndInstall(false, true)
+    autoUpdaterInstance?.quitAndInstall(false, true)
   }
 
   private setStatus(status: UpdaterStatus): void {

@@ -344,6 +344,10 @@ export interface VeloxAPI {
     getPendingOpenFile: () => Promise<Result<string | null>>
     getLaunchOptions: () => Promise<Result<LaunchOptions>>
     reportReady: () => Promise<Result<void>>
+    /** Reports that a document is actually painted on screen, not just the shell. */
+    reportDocumentVisible: (path?: string) => Promise<Result<void>>
+    /** Reports a renderer-side milestone on the main process' startup clock. */
+    reportStartupMark: (name: string) => Promise<Result<void>>
     getPathForFile: (file: File) => string
     onOpenFile: (callback: (filePath: string) => void) => () => void
   }

@@ -32,6 +32,7 @@ const globalAttributes = [
   'dataLanguage',
   'dataLanguageKind',
   'dataCodeAction',
+  'dataCodeMeta',
   'dataCollapsed',
   'dataCopyState'
 ]

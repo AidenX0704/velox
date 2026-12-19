@@ -1,4 +1,5 @@
 import { lazy } from 'react'
+import { reportStartupMark } from '../../app/startupMarks'
 
 /**
  * The editor stack (CodeMirror + ProseMirror + shiki + katex) is several
@@ -6,9 +7,10 @@ import { lazy } from 'react'
  * boundaries in one module means every consumer shares the same chunk.
  */
 export const MarkdownEditor = lazy(() =>
-  import('../../modules/editor/MarkdownEditor').then((module) => ({
-    default: module.MarkdownEditor
-  }))
+  import('../../modules/editor/MarkdownEditor').then((module) => {
+    reportStartupMark('renderer-editor-chunk')
+    return { default: module.MarkdownEditor }
+  })
 )
 
 export const MarkdownPreview = lazy(() =>

@@ -430,49 +430,6 @@
   }
 }
 
-/* ── tooltip ───────────────────────────────────────────────────────────── */
-.ui-tooltip {
-  position: fixed;
-  z-index: 5000;
-  max-width: 260px;
-  padding: 5px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-float);
-  color: var(--text-primary);
-  box-shadow:
-    inset 0 0 0 1px var(--hairline),
-    0 10px 24px -12px rgba(15, 14, 12, 0.3);
-  font-size: 11.5px;
-  line-height: 1.45;
-  pointer-events: none;
-  animation: ui-tooltip-in 110ms var(--ease-out-quart);
-}
-
-.ui-tooltip[data-position='top'] {
-  transform: translate(-50%, -100%);
-}
-
-.ui-tooltip[data-position='bottom'] {
-  transform: translate(-50%, 0);
-}
-
-.ui-tooltip[data-position='left'] {
-  transform: translate(-100%, -50%);
-}
-
-.ui-tooltip[data-position='right'] {
-  transform: translate(0, -50%);
-}
-
-@keyframes ui-tooltip-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
 /* ── modal ─────────────────────────────────────────────────────────────── */
 .ui-modal-layer {
   position: fixed;

@@ -146,6 +146,16 @@ async function ensureLanguage(language: string): Promise<boolean> {
 
   try {
     const module = await loader()
+
+    // Registering a grammar is synchronous work: creating the highlighter and
+    // handing it a TextMate grammar blocks whatever is running. The code block
+    // node views call this while the editor is still mounting, and a document
+    // with code blocks would then spend hundreds of milliseconds with the
+    // editor half-built. Yielding to an idle callback keeps the grammar off
+    // the mount path — the block already renders as plain text until the
+    // grammar arrives.
+    await waitForIdle()
+
     await getHighlighter().loadLanguage(module.default as never)
     loaded.add(language)
     listeners.forEach((listener) => listener())
@@ -156,6 +166,18 @@ async function ensureLanguage(language: string): Promise<boolean> {
   } finally {
     loading.delete(language)
   }
+}
+
+/** Hands the main thread back so a pending mount or paint can finish first. */
+function waitForIdle(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => resolve(), { timeout: 1000 })
+      return
+    }
+
+    window.setTimeout(resolve, 0)
+  })
 }
 
 /** Synchronous highlight for the live editor surface. */

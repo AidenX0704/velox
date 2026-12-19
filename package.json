@@ -12,6 +12,7 @@
     "lint": "eslint --cache .",
     "lint:design": "node scripts/check-design-tokens.mjs",
     "check:bundle": "node scripts/check-startup-budget.mjs",
+    "check:coldstart": "node scripts/check-cold-start.mjs",
     "test:markdown": "node scripts/check-markdown-pipeline.mjs",
     "test:visual": "node scripts/visual-regression.mjs",
     "test:visual:update": "node scripts/visual-regression.mjs --update",

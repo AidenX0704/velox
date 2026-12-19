@@ -6,7 +6,12 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { ErrorBoundary } from './app/ErrorBoundary'
+import { reportStartupMark } from './app/startupMarks'
 import { ModalHost, Toaster } from './ui'
+
+// The entry bundle has been parsed and evaluated: everything after this point
+// is React's own work.
+reportStartupMark('renderer-entry')
 
 const container = document.getElementById('root')
 
@@ -44,7 +49,10 @@ if (container) {
     void window.api.app.reportReady()
   }
 
-  window.requestAnimationFrame(settleShell)
+  window.requestAnimationFrame(() => {
+    reportStartupMark('renderer-first-frame')
+    settleShell()
+  })
   window.setTimeout(settleShell, 400)
 } else {
   console.error('Root container is missing from index.html')

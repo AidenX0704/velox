@@ -1,31 +1,28 @@
-.markdown-diagram,
-.markdown-preview .markdown-diagram {
+/*
+ * 图表（Mermaid）的运行时状态
+ * =============================================================================
+ * 外框（.md-diagram 的留白、底色、发丝线、圆角）在
+ * modules/markdown-render/content.css 里；这里只画加载 / 失败 / 画布缩放。
+ */
+
+.md-diagram {
   position: relative;
-  margin: 1.35em 0;
-  overflow: visible;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
 }
 
-.markdown-diagram-viewport,
-.markdown-diagram-panel {
+.md-diagram__viewport {
   position: relative;
   min-height: 160px;
   overflow: auto;
-  background: transparent;
 }
 
-.markdown-diagram-canvas {
+.md-diagram__canvas {
   display: grid;
   min-width: min-content;
   min-height: 160px;
-  padding: 12px 0;
   place-items: center;
 }
 
-.markdown-diagram-canvas svg {
+.md-diagram__canvas svg {
   display: block;
   width: auto;
   max-width: 100%;
@@ -34,108 +31,97 @@
   margin: auto;
 }
 
-.markdown-diagram-canvas text,
-.markdown-diagram-canvas .label,
-.markdown-diagram-canvas .nodeLabel {
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    'PingFang SC',
-    sans-serif !important;
-}
-
-.markdown-diagram-loading,
-.markdown-diagram-panel-status {
+.md-diagram__loading,
+.md-diagram__status {
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 160px;
-  gap: 8px;
-  color: var(--text-tertiary);
-  font-size: 12px;
+  gap: var(--md-space-3);
+  color: var(--md-text-subtle);
+  font-size: var(--md-size-caption);
 }
 
-.markdown-diagram-loading > span {
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--line-soft);
-  border-top-color: var(--brand-active);
+.md-diagram__loading > span {
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 2px solid var(--md-line-strong);
+  border-top-color: var(--md-text-accent);
   border-radius: 50%;
-  animation: markdown-diagram-spin 700ms linear infinite;
+  animation: md-diagram-spin 700ms linear infinite;
 }
 
-.markdown-diagram-error {
+.md-diagram__error {
   display: flex;
   flex-direction: column;
   justify-content: center;
   min-height: 160px;
-  padding: 16px 0;
-  color: var(--text-secondary);
+  gap: var(--md-space-1);
+  padding: var(--md-space-5) 0;
+  color: var(--md-text-muted);
 }
 
-.markdown-diagram-error strong {
-  margin-bottom: 4px;
-  color: #c2413b;
-  font-size: 13px;
+.md-diagram__error strong {
+  color: var(--danger);
+  font-size: var(--md-size-caption);
+  font-weight: var(--md-weight-label);
 }
 
-.markdown-diagram-error > span {
-  font-size: 12px;
+.md-diagram__error > span {
+  font-size: 0.75rem;
 }
 
-.markdown-diagram-panel-status {
+/* 富编辑器里图表是不可编辑节点，状态浮在画布上 */
+.md-diagram__status {
   position: absolute;
   inset: 0;
   z-index: 2;
   flex-direction: column;
-  padding: 16px;
-  background: var(--surface-base);
+  padding: var(--md-space-5);
+  background: var(--md-surface-sunken);
   text-align: center;
 }
 
-.markdown-diagram-panel-status strong {
-  color: var(--text-secondary);
-  font-size: 12px;
+.md-diagram__status strong {
+  color: var(--md-text-muted);
+  font-size: var(--md-size-caption);
 }
 
-.markdown-diagram-panel-status span {
+.md-diagram__status span {
   max-width: 620px;
-  color: var(--text-tertiary);
-  font-size: 11px;
+  color: var(--md-text-subtle);
+  font-size: 0.6875rem;
 }
 
-.markdown-diagram-panel[data-diagram-state='ready'] .markdown-diagram-panel-status {
+.md-diagram[data-diagram-state='ready'] .md-diagram__status {
   display: none;
 }
 
-.markdown-diagram-panel[data-diagram-state='updating'] .markdown-diagram-canvas {
+.md-diagram[data-diagram-state='updating'] .md-diagram__canvas {
   opacity: 0.5;
 }
 
-.markdown-diagram-panel[data-diagram-state='error'] .markdown-diagram-panel-status strong {
-  color: #c2413b;
+.md-diagram[data-diagram-state='error'] .md-diagram__status strong {
+  color: var(--danger);
 }
 
-.preview-edit-prosemirror .ProseMirror .markdown-diagram-embedded {
-  margin: 1.35em 0;
+.preview-edit-prosemirror .ProseMirror .md-diagram {
   min-height: 160px;
   user-select: none;
 }
 
-.preview-edit-prosemirror .ProseMirror .markdown-diagram-embedded.ProseMirror-selectednode {
+.preview-edit-prosemirror .ProseMirror .md-diagram.ProseMirror-selectednode {
   outline: none;
 }
 
-@keyframes markdown-diagram-spin {
+@keyframes md-diagram-spin {
   to {
     transform: rotate(360deg);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .markdown-diagram-loading > span {
+  .md-diagram__loading > span {
     animation: none;
   }
 }

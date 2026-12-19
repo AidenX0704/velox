@@ -1,0 +1,17 @@
+/*
+ * Velox markdown render
+ * =============================================================================
+ *
+ * Markdown 渲染样式的唯一入口。引入顺序即分层顺序，不要调换：
+ *
+ *   1. tokens.css    渲染语义令牌 --md-*（只依赖 base 调色板）
+ *   2. content.css   .md 组件层（只依赖 --md-*）
+ *   3. surface.css   容器层（把 .md 接到预览栏 / 富编辑器）
+ *
+ * 想换一套渲染样式，不要去改这三个文件里的规则，按 README.md 里
+ * 「自定义渲染样式」的两种做法覆盖令牌或组件即可。
+ */
+
+@import './tokens.css';
+@import './content.css';
+@import './surface.css';

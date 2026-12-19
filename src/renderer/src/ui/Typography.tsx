@@ -15,7 +15,7 @@ interface CommonProps {
   size?: TextSize
   weight?: 'regular' | 'medium' | 'semibold' | 'bold'
   strong?: boolean
-  ellipsis?: boolean | { showTooltip?: boolean; rows?: number }
+  ellipsis?: boolean | { rows?: number }
   className?: string
   style?: CSSProperties
   children?: ReactNode
@@ -39,10 +39,7 @@ function Text({ as: Tag = 'span', ...props }: CommonProps): React.JSX.Element {
       data-weight={props.weight ?? (props.strong ? 'semibold' : undefined)}
       style={props.style}
       id={props.id}
-      title={
-        props.title ??
-        (typeof props.ellipsis === 'object' && props.children ? String(props.children) : undefined)
-      }
+      title={props.title ?? (props.ellipsis && props.children ? String(props.children) : undefined)}
     >
       {props.children}
     </Tag>

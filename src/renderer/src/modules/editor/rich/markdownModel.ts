@@ -10,9 +10,59 @@ import {
   MarkdownSerializer,
   schema as markdownSchema
 } from 'prosemirror-markdown'
-import { type Mark, type Node as ProseMirrorNode, Schema } from 'prosemirror-model'
+import {
+  type DOMOutputSpec,
+  type Mark,
+  type Node as ProseMirrorNode,
+  Schema
+} from 'prosemirror-model'
 import { TextSelection } from 'prosemirror-state'
 import { TableMap, tableNodes } from 'prosemirror-tables'
+import { calloutMarkerPattern, getCalloutLabel, normalizeCalloutKind } from '../markdown/callouts'
+
+/**
+ * 表格节点。
+ *
+ * ProseMirror 的 `tableEditing()` 会用自建的 TableView 生成
+ * `<div class="tableWrapper"><table>…`，**绕过节点的 toDOM**，所以编辑态的表
+ * 拿不到类名；渲染层的表格规则因此挂在 `.md table` 上（见
+ * modules/markdown-render/content.css）。这里的 toDOM 只在表格被当作 HTML
+ * 复制/序列化到编辑器之外时生效，用来保持同一套类名契约。
+ */
+const tableNodeSpecs = (() => {
+  const nodes = tableNodes({
+    tableGroup: 'block',
+    cellContent: 'inline*',
+    cellAttributes: {
+      align: {
+        default: null,
+        validate: (value) => {
+          if (value !== null && !['left', 'center', 'right'].includes(String(value))) {
+            throw new TypeError('Invalid table cell alignment')
+          }
+        },
+        getFromDOM: (dom) => normalizeTableAlignment(dom.getAttribute('align')),
+        setDOMAttr: (value, attrs) => {
+          const alignment = normalizeTableAlignment(value)
+
+          if (alignment) {
+            attrs.align = alignment
+          }
+        }
+      }
+    }
+  })
+
+  return {
+    ...nodes,
+    table: {
+      ...nodes.table,
+      toDOM(): DOMOutputSpec {
+        return ['table', { class: 'md-table md-table--key' }, ['tbody', 0]]
+      }
+    }
+  }
+})()
 
 export const richMarkdownSchema = createMarkdownSchema()
 const markdownParser = createMarkdownParser()
@@ -118,6 +168,70 @@ function createMarkdownSchema(): Schema {
           ]
         }
       })
+      .update('blockquote', {
+        content: 'block+',
+        group: 'block',
+        defining: true,
+        // GitHub 提示块：`> [!NOTE] 标题` 解析成带 callout 属性的引用块。
+        attrs: {
+          callout: { default: null },
+          calloutTitle: { default: null }
+        },
+        parseDOM: [
+          {
+            tag: 'aside[data-callout]',
+            priority: 60,
+            getAttrs(dom) {
+              if (!(dom instanceof HTMLElement)) {
+                return { callout: null, calloutTitle: null }
+              }
+
+              return {
+                callout: normalizeCalloutKind(dom.getAttribute('data-callout')),
+                calloutTitle: dom.getAttribute('data-callout-title')
+              }
+            }
+          },
+          {
+            tag: 'blockquote',
+            getAttrs() {
+              return { callout: null, calloutTitle: null }
+            }
+          }
+        ],
+        toDOM(node) {
+          const kind = normalizeCalloutKind(node.attrs.callout)
+
+          if (!kind) {
+            return ['blockquote', 0]
+          }
+
+          const title = String(node.attrs.calloutTitle ?? '').trim()
+          const head: unknown[] = [
+            'div',
+            { class: 'md-callout__title' },
+            ['span', { class: 'md-callout__icon', 'aria-hidden': 'true' }],
+            ['span', { class: 'md-callout__label' }, getCalloutLabel(kind)]
+          ]
+
+          if (title) {
+            head.push(['span', { class: 'md-callout__separator', 'aria-hidden': 'true' }, '·'])
+            head.push(['span', { class: 'md-callout__custom' }, title])
+          }
+
+          return [
+            'aside',
+            {
+              class: `md-callout md-callout--${kind}`,
+              role: 'note',
+              'data-callout': kind,
+              ...(title ? { 'data-callout-title': title } : {})
+            },
+            head as never,
+            ['div', { class: 'md-callout__body' }, 0]
+          ]
+        }
+      })
       .append({
         math_block: {
           content: 'text*',
@@ -133,30 +247,7 @@ function createMarkdownSchema(): Schema {
           ]
         }
       })
-      .append(
-        tableNodes({
-          tableGroup: 'block',
-          cellContent: 'inline*',
-          cellAttributes: {
-            align: {
-              default: null,
-              validate: (value) => {
-                if (value !== null && !['left', 'center', 'right'].includes(String(value))) {
-                  throw new TypeError('Invalid table cell alignment')
-                }
-              },
-              getFromDOM: (dom) => normalizeTableAlignment(dom.getAttribute('align')),
-              setDOMAttr: (value, attrs) => {
-                const alignment = normalizeTableAlignment(value)
-
-                if (alignment) {
-                  attrs.align = alignment
-                }
-              }
-            }
-          }
-        })
-      ),
+      .append(tableNodeSpecs),
     marks: markdownSchema.spec.marks.append({
       strikethrough: {
         parseDOM: [
@@ -252,6 +343,55 @@ function createMarkdownParser(): MarkdownParser {
     }
   })
 
+  tokenizer.core.ruler.after('inline', 'velox_callout_blocks', (state) => {
+    const tokens = state.tokens
+    const removableParagraphs: number[] = []
+
+    for (let index = 0; index < tokens.length; index += 1) {
+      if (tokens[index].type !== 'blockquote_open') {
+        continue
+      }
+
+      const paragraphOpen = tokens[index + 1]
+      const inlineToken = tokens[index + 2]
+      const paragraphClose = tokens[index + 3]
+
+      if (paragraphOpen?.type !== 'paragraph_open' || inlineToken?.type !== 'inline') {
+        continue
+      }
+
+      const match = calloutMarkerPattern.exec(inlineToken.content)
+
+      if (!match) {
+        continue
+      }
+
+      const kind = normalizeCalloutKind(match[1])
+      const title = match[2].trim()
+
+      if (!kind) {
+        continue
+      }
+
+      setTokenAttr(tokens[index], 'data-callout', kind)
+
+      if (title) {
+        setTokenAttr(tokens[index], 'data-callout-title', title)
+      }
+
+      stripCalloutMarker(inlineToken, match[0].length)
+
+      if (!inlineToken.content.trim() && paragraphClose?.type === 'paragraph_close') {
+        removableParagraphs.push(index + 1)
+      }
+    }
+
+    // 从后往前删，避免前面的下标失效。
+    for (const start of [...removableParagraphs].reverse()) {
+      tokens.splice(start, 3)
+    }
+  })
+
   tokenizer.core.ruler.push('velox_normalize_math', (state) => {
     for (const token of state.tokens) {
       if (token.type === 'math_block') {
@@ -270,6 +410,13 @@ function createMarkdownParser(): MarkdownParser {
       }
     },
     table: { block: 'table' },
+    blockquote: {
+      block: 'blockquote',
+      getAttrs: (token) => ({
+        callout: normalizeCalloutKind(getTokenAttr(token, 'data-callout')),
+        calloutTitle: getTokenAttr(token, 'data-callout-title')
+      })
+    },
     tr: { block: 'table_row' },
     th: { block: 'table_header', getAttrs: getTableCellTokenAttrs },
     td: { block: 'table_cell', getAttrs: getTableCellTokenAttrs },
@@ -293,6 +440,19 @@ function createMarkdownSerializer(): MarkdownSerializer {
       },
       list_item(state, node) {
         state.renderContent(node)
+      },
+      blockquote(state, node, parent, index) {
+        const kind = normalizeCalloutKind(node.attrs.callout)
+
+        if (!kind) {
+          defaultMarkdownSerializer.nodes.blockquote(state, node, parent, index)
+          return
+        }
+
+        const title = String(node.attrs.calloutTitle ?? '').trim()
+        const marker = `[!${kind.toUpperCase()}]${title ? ` ${title}` : ''}`
+
+        state.wrapBlock('> ', `> ${marker}\n> `, node, () => state.renderContent(node))
       },
       math_block(state, node) {
         state.ensureNewLine()
@@ -338,6 +498,46 @@ function setTokenAttr(
 
 function getTokenAttr(token: { attrs: [string, string][] | null }, name: string): string | null {
   return token.attrs?.find((attr) => attr[0] === name)?.[1] ?? null
+}
+
+/**
+ * 把 `[!NOTE] 标题` 从 inline token 里摘掉，只留下正文。
+ *
+ * 标题本身已经进了 blockquote 的属性，正文首行前面的换行也要一起吃掉，
+ * 否则提示块正文会多出一个空段落。
+ */
+function stripCalloutMarker(
+  inline: { content: string; children?: Array<{ type: string; content: string }> | null },
+  markerLength: number
+): void {
+  inline.content = inline.content.slice(markerLength).replace(/^[ \t]*\n?/, '')
+  let remaining = markerLength
+
+  for (const child of inline.children ?? []) {
+    if (remaining <= 0) {
+      break
+    }
+
+    if (child.type !== 'text') {
+      break
+    }
+
+    if (child.content.length <= remaining) {
+      remaining -= child.content.length
+      child.content = ''
+    } else {
+      child.content = child.content.slice(remaining)
+      remaining = 0
+    }
+  }
+
+  const leading = (inline.children ?? []).find(
+    (child) => child.type === 'text' && child.content !== ''
+  )
+
+  if (leading) {
+    leading.content = leading.content.replace(/^[ \t]*\n?/, '')
+  }
 }
 
 function renderBulletList(

@@ -12,6 +12,7 @@ import type {
 import { VeloxError } from '../shared/errors'
 import type { FileWatchService } from './file-watch-service'
 import { HistoryService } from './history-service'
+import { logger } from './log-service'
 import { RecentService } from './recent-service'
 import { SettingsService } from './settings-service'
 
@@ -58,10 +59,23 @@ export class DocumentService {
 
   async openPath(filePath: string): Promise<DocumentData> {
     const content = await readFile(filePath, 'utf8')
-    this.settingsService.addRecentFile(filePath)
-    this.recentService?.addFile(filePath)
-    this.historyService?.recordOpen(filePath)
-    this.historyService?.recordImport(filePath, content)
+
+    // Write-behind. The recent list and the history snapshot are not needed
+    // for the document to become readable, and the snapshot stores the whole
+    // file in SQLite. Doing that inline delayed the IPC reply that carries
+    // the content to the renderer — on a large file it was the difference
+    // between the editor mounting now and mounting a few hundred ms later.
+    setImmediate(() => {
+      try {
+        this.settingsService.addRecentFile(filePath)
+        this.recentService?.addFile(filePath)
+        this.historyService?.recordOpen(filePath)
+        this.historyService?.recordImport(filePath, content)
+      } catch (error) {
+        logger.error('Failed to record the opened document', error)
+      }
+    })
+
     // Track this document so external edits reach the renderer.
     this.fileWatchService?.watchDocument(filePath)
 

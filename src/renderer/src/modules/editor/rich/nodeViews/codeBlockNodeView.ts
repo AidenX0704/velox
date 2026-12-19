@@ -5,10 +5,16 @@ import {
   getCodeLanguageMeta,
   type CodeLanguageMeta
 } from '../../markdown/codeLanguage'
-import { createCodeBlockShell } from '../../rendering/codeBlockDom'
+import { createCodeBlockShell, type CodeBlockShell } from '../../rendering/codeBlockDom'
 import { highlightCodeSync, onHighlightLanguagesChanged } from '../../rendering/codeHighlight'
 import { handleCodeBlockAction } from '../../rendering/blockActions'
 import { getCodeLineCount, renderCodeLineNumbers } from '../../rendering/codeBlockModel'
+import {
+  detectCodeLineKind,
+  parseCodeFenceMeta,
+  resolveCodeBlockVariant,
+  type CodeBlockVariant
+} from '../../rendering/codeBlockLines'
 import {
   getMermaidColorMode,
   getMermaidErrorMessage,
@@ -28,13 +34,25 @@ export function createCodeBlockNodeView(
   return createEditableCodeBlockNodeView(initialNode, view, getPos)
 }
 
+/**
+ * 可编辑代码块。
+ *
+ * 视觉与只读预览完全共用 modules/markdown-render/content.css 里的 `.md-code`；
+ * 这里只做编辑态需要的叠加：一块不可见光标层 + 一层 shiki 高亮。两层用同样的
+ * 字体、行高、padding 与换行规则，所以逐字符对齐。
+ */
 function createEditableCodeBlockNodeView(
   initialNode: ProseMirrorNode,
   view: EditorView,
   getPos: () => number | undefined
 ): NodeView {
   let currentNode = initialNode
-  const shell = createCodeBlockShell({ extraClassName: 'preview-edit-code-block' })
+  let wrapped = false
+  let collapsed = false
+  const shell = createCodeBlockShell({
+    variant: 'editor',
+    extraClassName: 'preview-edit-code-block'
+  })
   const languagePicker = createLanguagePicker(getCodeBlockLanguage(currentNode), (language) => {
     const position = getPos()
 
@@ -47,15 +65,18 @@ function createEditableCodeBlockNodeView(
     )
     view.focus()
   })
-  const highlightLayer = document.createElement('code')
-  const contentDOM = document.createElement('code')
+  const highlightLayer = document.createElement('pre')
+  const contentDOM = document.createElement('pre')
+  const rowsLayer = document.createElement('span')
   let lastRenderedCode = ''
   let lastRenderedHighlightLanguage = ''
 
-  highlightLayer.className = 'markdown-code-highlight-layer'
+  rowsLayer.className = 'md-code__rows'
+  rowsLayer.setAttribute('aria-hidden', 'true')
+  highlightLayer.className = 'md-code__highlight shiki'
   highlightLayer.setAttribute('aria-hidden', 'true')
   highlightLayer.contentEditable = 'false'
-  contentDOM.className = 'markdown-code-editor-layer'
+  contentDOM.className = 'md-code__editor'
   contentDOM.dataset.rawCode = ''
   contentDOM.spellcheck = false
   contentDOM.setAttribute('autocorrect', 'off')
@@ -63,20 +84,32 @@ function createEditableCodeBlockNodeView(
   contentDOM.setAttribute('autocapitalize', 'off')
   contentDOM.setAttribute('translate', 'no')
 
-  shell.languageLabel.replaceWith(languagePicker.dom)
-  shell.copyButton.addEventListener('click', handleCodeActionClick)
-  shell.copyButton.addEventListener('mousedown', stopCodeButtonMouseDown)
-  shell.content.append(highlightLayer, contentDOM)
+  shell.langSlot.replaceWith(languagePicker.dom)
+  shell.stage.append(rowsLayer, highlightLayer, contentDOM)
+
+  const syncChrome = (): void => {
+    const { languageMeta, variant } = updateCodeBlockChrome(shell, languagePicker, currentNode)
+
+    shell.dom.dataset.wrap = String(wrapped)
+    shell.dom.dataset.collapsed = String(collapsed)
+    shell.wrapButton.setAttribute('aria-pressed', String(wrapped))
+    shell.foldButton.textContent = collapsed ? '展开' : '折叠'
+    shell.foldButton.title = collapsed ? '展开代码' : '折叠代码'
+    shell.foldButton.setAttribute('aria-expanded', String(!collapsed))
+    contentDOM.style.setProperty('--code-language', languageMeta.displayName)
+    highlightLayer.dataset.codeVariant = variant
+  }
+
   const syncRenderedCode = (): void => {
     const code = contentDOM.textContent ?? ''
     const language = getCodeBlockLanguage(currentNode)
     const languageMeta = getCodeLanguageMeta(language)
     const lineCount = getCodeLineCount(code)
+    const { variant, highlightedLines } = readCodeBlockMeta(currentNode, languageMeta.kind)
 
     contentDOM.dataset.rawCode = encodeURIComponent(code)
-    contentDOM.style.setProperty('--code-language', languageMeta.displayName)
     shell.dom.dataset.lineCount = String(lineCount)
-    shell.lineNumbers.textContent = renderCodeLineNumbers(lineCount)
+    shell.gutter.textContent = renderCodeLineNumbers(lineCount)
 
     if (
       code !== lastRenderedCode ||
@@ -86,7 +119,11 @@ function createEditableCodeBlockNodeView(
       lastRenderedHighlightLanguage = languageMeta.highlightLanguage
       highlightLayer.innerHTML = highlightCodeSync(code, languageMeta.highlightLanguage)
     }
+
+    decorateHighlightLines(highlightLayer, code, variant, highlightedLines)
+    renderDiffRows(rowsLayer, code, variant, highlightedLines)
   }
+
   // Grammars are fetched on demand. Until one lands the block shows escaped
   // plain text; once it arrives we forget the render memo and re-highlight.
   const disposeHighlightListener = onHighlightLanguagesChanged(() => {
@@ -104,19 +141,45 @@ function createEditableCodeBlockNodeView(
   contentDOM.addEventListener('scroll', () => {
     highlightLayer.style.transform = `translate(${-contentDOM.scrollLeft}px, ${-contentDOM.scrollTop}px)`
   })
-  shell.content.addEventListener('scroll', () => {
-    contentDOM.scrollLeft = shell.content.scrollLeft
-    contentDOM.scrollTop = shell.content.scrollTop
-    highlightLayer.style.transform = `translate(${-shell.content.scrollLeft}px, ${-shell.content.scrollTop}px)`
+  shell.stage.addEventListener('scroll', () => {
+    contentDOM.scrollLeft = shell.stage.scrollLeft
+    contentDOM.scrollTop = shell.stage.scrollTop
+    highlightLayer.style.transform = `translate(${-shell.stage.scrollLeft}px, ${-shell.stage.scrollTop}px)`
   })
-  updateCodeBlockDom(
-    shell.dom,
-    shell.lineNumbers,
-    languagePicker,
-    highlightLayer,
-    contentDOM,
-    currentNode
-  )
+
+  const handleWrapToggle = (event: Event): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    wrapped = !wrapped
+    syncChrome()
+  }
+  const handleFoldToggle = (event: Event): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    collapsed = !collapsed
+    syncChrome()
+  }
+  const handleCopyClick = (event: Event): void => {
+    event.preventDefault()
+    event.stopPropagation()
+
+    if (event.currentTarget instanceof HTMLButtonElement) {
+      handleCodeBlockAction(event.currentTarget)
+    }
+  }
+  const stopButtonMouseDown = (event: Event): void => {
+    event.stopPropagation()
+  }
+
+  shell.wrapButton.addEventListener('click', handleWrapToggle)
+  shell.foldButton.addEventListener('click', handleFoldToggle)
+  shell.copyButton.addEventListener('click', handleCopyClick)
+  for (const button of [shell.wrapButton, shell.foldButton, shell.copyButton]) {
+    button.addEventListener('mousedown', stopButtonMouseDown)
+  }
+
+  syncChrome()
+  syncRenderedCode()
 
   return {
     dom: shell.dom,
@@ -126,7 +189,7 @@ function createEditableCodeBlockNodeView(
         return false
       }
 
-      return Boolean(event.target.closest('.markdown-code-toolbar, .markdown-code-language-menu'))
+      return Boolean(event.target.closest('.md-code__head, .md-code__lang-menu'))
     },
     update(nextNode) {
       if (nextNode.type !== initialNode.type || isMermaidLanguage(getCodeBlockLanguage(nextNode))) {
@@ -134,14 +197,7 @@ function createEditableCodeBlockNodeView(
       }
 
       currentNode = nextNode
-      updateCodeBlockDom(
-        shell.dom,
-        shell.lineNumbers,
-        languagePicker,
-        highlightLayer,
-        contentDOM,
-        currentNode
-      )
+      syncChrome()
       syncRenderedCode()
       return true
     },
@@ -165,18 +221,10 @@ function createEditableCodeBlockNodeView(
     destroy() {
       contentObserver.disconnect()
       disposeHighlightListener()
-      shell.copyButton.removeEventListener('click', handleCodeActionClick)
-      shell.copyButton.removeEventListener('mousedown', stopCodeButtonMouseDown)
+      shell.wrapButton.removeEventListener('click', handleWrapToggle)
+      shell.foldButton.removeEventListener('click', handleFoldToggle)
+      shell.copyButton.removeEventListener('click', handleCopyClick)
       languagePicker.destroy()
-    }
-  }
-
-  function handleCodeActionClick(event: Event): void {
-    event.preventDefault()
-    event.stopPropagation()
-
-    if (event.currentTarget instanceof HTMLButtonElement) {
-      handleCodeBlockAction(event.currentTarget)
     }
   }
 }
@@ -191,12 +239,12 @@ function createMermaidCodeBlockNodeView(initialNode: ProseMirrorNode): NodeView 
   const statusTitle = document.createElement('strong')
   const statusMessage = document.createElement('span')
 
-  dom.className = 'markdown-diagram markdown-diagram-panel markdown-diagram-embedded'
+  dom.className = 'md-diagram md-diagram--embedded'
   dom.contentEditable = 'false'
   dom.setAttribute('aria-label', 'Mermaid 图表')
-  canvas.className = 'markdown-diagram-canvas'
+  canvas.className = 'md-diagram__canvas'
   canvas.setAttribute('role', 'img')
-  status.className = 'markdown-diagram-panel-status'
+  status.className = 'md-diagram__status'
   status.append(statusTitle, statusMessage)
   dom.append(canvas, status)
 
@@ -268,32 +316,123 @@ function createMermaidCodeBlockNodeView(initialNode: ProseMirrorNode): NodeView 
   }
 }
 
-function updateCodeBlockDom(
-  dom: HTMLElement,
-  lineNumbers: HTMLElement,
+interface CodeBlockChromeMeta {
+  languageMeta: CodeLanguageMeta
+  variant: CodeBlockVariant
+}
+
+function readCodeBlockMeta(
+  node: ProseMirrorNode,
+  languageKind: string
+): { variant: CodeBlockVariant; highlightedLines: number[] } {
+  const fenceMeta = parseCodeFenceMeta(String(node.attrs.params ?? ''))
+  const variant = resolveCodeBlockVariant(fenceMeta.variant, languageKind)
+
+  return { variant, highlightedLines: fenceMeta.highlightedLines }
+}
+
+function updateCodeBlockChrome(
+  shell: CodeBlockShell,
   languagePicker: CodeLanguagePicker,
-  highlightLayer: HTMLElement,
-  contentDOM: HTMLElement,
   node: ProseMirrorNode
-): void {
+): CodeBlockChromeMeta {
   const language = getCodeBlockLanguage(node)
   const languageMeta = getCodeLanguageMeta(language)
+  const fenceMeta = parseCodeFenceMeta(String(node.attrs.params ?? ''))
+  const variant = resolveCodeBlockVariant(fenceMeta.variant, languageMeta.kind)
 
-  // Update UI metadata
-  dom.dataset.language = languageMeta.displayName
-  dom.dataset.languageKind = languageMeta.kind
-  dom.dataset.lineCount = String(getCodeLineCount(node.textContent))
+  shell.dom.dataset.language = languageMeta.displayName
+  shell.dom.dataset.languageKind = languageMeta.kind
+  shell.dom.dataset.codeVariant = variant
 
-  // Sync language picker
+  if (fenceMeta.title) {
+    shell.fileSlot.hidden = false
+    shell.fileSlot.textContent = fenceMeta.title
+    shell.fileSlot.title = fenceMeta.title
+  } else {
+    shell.fileSlot.hidden = true
+    shell.fileSlot.textContent = ''
+    shell.fileSlot.removeAttribute('title')
+  }
+
   languagePicker.setValue(getSelectLanguageValue(language), languageMeta)
 
-  // Apply highlighting
-  highlightLayer.innerHTML = highlightCodeSync(node.textContent, languageMeta.highlightLanguage)
+  return { languageMeta, variant }
+}
 
-  // Sync content metadata
-  contentDOM.dataset.rawCode = encodeURIComponent(node.textContent)
-  contentDOM.style.setProperty('--code-language', languageMeta.displayName)
-  lineNumbers.textContent = renderCodeLineNumbers(getCodeLineCount(node.textContent))
+/**
+ * 给高亮层的每一行打上 diff / 高亮标记。
+ *
+ * shiki 输出 `<span class="line">`，行号与源码行一一对应，所以这里不需要
+ * 重新分词，只要按顺序标注就能让逐行底色与原设计的「行式结构」等价。
+ */
+function decorateHighlightLines(
+  highlightLayer: HTMLElement,
+  code: string,
+  variant: CodeBlockVariant,
+  highlightedLines: number[]
+): void {
+  const sourceLines = code.split(/\r\n|\r|\n/)
+  const highlighted = new Set(highlightedLines)
+
+  highlightLayer.querySelectorAll<HTMLElement>('.line').forEach((element, index) => {
+    const kind = detectCodeLineKind(sourceLines[index] ?? '', variant)
+
+    if (kind === 'normal') {
+      delete element.dataset.lineKind
+    } else {
+      element.dataset.lineKind = kind
+    }
+
+    if (highlighted.has(index + 1)) {
+      element.dataset.highlighted = 'true'
+    } else {
+      delete element.dataset.highlighted
+    }
+  })
+}
+
+/**
+ * diff / 高亮行的底色条。
+ *
+ * 可编辑代码块是一整块文本，没有逐行元素，所以按「行高是常量」这一点直接算出
+ * 每一行条的纵向位置，不需要测量 DOM。
+ */
+function renderDiffRows(
+  rowsLayer: HTMLElement,
+  code: string,
+  variant: CodeBlockVariant,
+  highlightedLines: number[]
+): void {
+  const sourceLines = code.split(/\r\n|\r|\n/)
+  const highlighted = new Set(highlightedLines)
+  const fragment = document.createDocumentFragment()
+
+  sourceLines.forEach((sourceLine, index) => {
+    const kind = detectCodeLineKind(sourceLine, variant)
+    const isHighlighted = highlighted.has(index + 1)
+    // 只有 add / del / hunk 有底色；terminal 的 command 行不画
+    const tinted = kind === 'add' || kind === 'del' || kind === 'hunk'
+
+    if (!tinted && !isHighlighted) {
+      return
+    }
+
+    const row = document.createElement('i')
+    row.style.setProperty('--line-index', String(index))
+
+    if (tinted) {
+      row.dataset.lineKind = kind
+    }
+
+    if (isHighlighted) {
+      row.dataset.highlighted = 'true'
+    }
+
+    fragment.append(row)
+  })
+
+  rowsLayer.replaceChildren(fragment)
 }
 
 function getCodeBlockLanguage(node: ProseMirrorNode): string {
@@ -327,22 +466,22 @@ function createLanguagePicker(
   let currentLanguage = getSelectLanguageValue(language)
   let isOpen = false
 
-  root.className = 'markdown-code-language-picker'
+  root.className = 'md-code__lang-picker'
   root.contentEditable = 'false'
-  trigger.className = 'markdown-code-language markdown-code-language-trigger'
+  trigger.className = 'md-code__lang md-code__btn md-code__lang-trigger'
   trigger.type = 'button'
   trigger.title = '切换代码语言'
   trigger.setAttribute('aria-label', '切换代码语言')
   trigger.setAttribute('aria-haspopup', 'listbox')
   trigger.setAttribute('aria-expanded', 'false')
   trigger.append(triggerText)
-  menu.className = 'markdown-code-language-menu'
+  menu.className = 'md-code__lang-menu'
   menu.hidden = true
-  search.className = 'markdown-code-language-search'
+  search.className = 'md-code__lang-search'
   searchInput.type = 'search'
   searchInput.placeholder = '搜索'
   searchInput.setAttribute('aria-label', '搜索代码语言')
-  list.className = 'markdown-code-language-list'
+  list.className = 'md-code__lang-list'
   list.setAttribute('role', 'listbox')
   search.append(searchInput)
   menu.append(search, list)
@@ -394,7 +533,7 @@ function createLanguagePicker(
     for (const optionLanguage of filteredLanguages) {
       const meta = getCodeLanguageMeta(optionLanguage)
       const option = document.createElement('button')
-      option.className = 'markdown-code-language-option'
+      option.className = 'md-code__lang-option'
       option.type = 'button'
       option.dataset.value = optionLanguage
       option.setAttribute('role', 'option')
@@ -410,7 +549,7 @@ function createLanguagePicker(
 
     if (filteredLanguages.length === 0) {
       const empty = document.createElement('span')
-      empty.className = 'markdown-code-language-empty'
+      empty.className = 'md-code__lang-empty'
       empty.textContent = '没有匹配的语言'
       list.append(empty)
     }
@@ -449,8 +588,4 @@ function getSelectLanguageValue(language: string): string {
 function normalizeSelectedLanguage(language: string): string {
   const normalized = language.trim().toLowerCase()
   return normalized === 'text' || normalized === 'plaintext' ? 'text' : normalized
-}
-
-function stopCodeButtonMouseDown(event: Event): void {
-  event.stopPropagation()
 }

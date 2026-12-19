@@ -20,6 +20,8 @@ import { columnResizing, goToNextCell, tableEditing } from 'prosemirror-tables'
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view'
 import { openEditorLink, scrollToEditorAnchor } from '../services/linkNavigation'
 import type { EditorLinkNavigationOptions } from '../services/linkNavigation'
+import { markDocumentVisible } from '../../../app/markDocumentVisible'
+import { reportStartupMark } from '../../../app/startupMarks'
 import {
   findTextSearchMatches,
   normalizeSearchQuery,
@@ -30,6 +32,7 @@ import { collectHeadingAnchors, type HeadingAnchor } from '../rendering/headingA
 import { DocumentOutline } from '../outline/DocumentOutline'
 import { createCodeBlockNodeView } from './nodeViews/codeBlockNodeView'
 import { createImageNodeView, type ResolvableImageNodeView } from './nodeViews/imageNodeView'
+import { createMathBlockNodeView } from './nodeViews/mathBlockNodeView'
 import { createTaskListItemNodeView } from './nodeViews/taskListItemNodeView'
 import type { DocumentImageContext } from '../services/documentImage'
 import { FormatToolbar } from './FormatToolbar'
@@ -153,6 +156,8 @@ export function RichMarkdownEditor({
         searchCaseSensitiveRef.current
       ),
       attributes: {
+        // `.md` 把编辑器正文接到共用渲染层（modules/markdown-render）。
+        class: 'md',
         spellcheck: 'false',
         autocorrect: 'off',
         autocomplete: 'off',
@@ -172,7 +177,8 @@ export function RichMarkdownEditor({
           return nodeView
         },
         list_item: (node, view, getPos) =>
-          createTaskListItemNodeView(node, view, getPos as () => number | undefined)
+          createTaskListItemNodeView(node, view, getPos as () => number | undefined),
+        math_block: (node) => createMathBlockNodeView(node)
       },
       dispatchTransaction(transaction) {
         const nextState = view.state.apply(transaction)
@@ -196,6 +202,7 @@ export function RichMarkdownEditor({
 
     viewRef.current = view
     setEditorView(view)
+    reportStartupMark('renderer-editor-mounted')
     contentRef.current = initialContentRef.current
     onSearchMatchCountChangeRef.current?.(
       richSearchPluginKey.getState(view.state)?.matches.length ?? 0
@@ -235,6 +242,14 @@ export function RichMarkdownEditor({
       setEditorView(null)
     }
   }, [])
+
+  useEffect(() => {
+    if (!editorView) {
+      return
+    }
+
+    markDocumentVisible(currentPath)
+  }, [editorView, currentPath])
 
   useEffect(() => {
     const view = viewRef.current
@@ -607,7 +622,7 @@ function handleRichEditorMouseDown(root: HTMLElement, event: MouseEvent): boolea
     return false
   }
 
-  if (target.closest('.markdown-code-toolbar')) {
+  if (target.closest('.md-code__head')) {
     event.stopPropagation()
     return true
   }

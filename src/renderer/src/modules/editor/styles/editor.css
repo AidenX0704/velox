@@ -1,9 +1,8 @@
+@import '../../markdown-render/index.css';
 @import './source.css';
-@import './preview-layout.css';
 @import './frontmatter.css';
 @import './outline.css';
-@import './rich-content.css';
-@import './markdown-content.css';
+@import './prosemirror.css';
 @import './link-preview.css';
 @import './code-block.css';
 @import './diagram.css';

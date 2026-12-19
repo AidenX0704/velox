@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, Dropdown, Tooltip } from '../../../ui'
+import { Button, Dropdown } from '../../../ui'
 import { IconMoreStroked } from '@douyinfe/semi-icons'
 import type { EditorView } from 'prosemirror-view'
 import type { MarkType, NodeType } from 'prosemirror-model'
@@ -504,124 +504,115 @@ export function FormatToolbar({
       <div className="format-toolbar-divider" />
 
       <div className="format-toolbar-group">
-        <Tooltip content="加粗 (Ctrl+B)" position="bottom">
-          <Button
-            size="small"
-            theme={isMarkActive('strong') ? 'light' : 'borderless'}
-            type={isMarkActive('strong') ? 'primary' : 'tertiary'}
-            className="format-toolbar-btn"
-            onMouseDown={preventFocusLoss}
-            onClick={handleBold}
-          >
-            <strong>B</strong>
-          </Button>
-        </Tooltip>
-        <Tooltip content="斜体 (Ctrl+I)" position="bottom">
-          <Button
-            size="small"
-            theme={isMarkActive('em') ? 'light' : 'borderless'}
-            type={isMarkActive('em') ? 'primary' : 'tertiary'}
-            className="format-toolbar-btn"
-            onMouseDown={preventFocusLoss}
-            onClick={handleItalic}
-          >
-            <em>I</em>
-          </Button>
-        </Tooltip>
-        <Tooltip content="删除线" position="bottom">
-          <Button
-            size="small"
-            theme={isMarkActive('strikethrough') || isMarkActive('s') ? 'light' : 'borderless'}
-            type={isMarkActive('strikethrough') || isMarkActive('s') ? 'primary' : 'tertiary'}
-            className="format-toolbar-btn"
-            onMouseDown={preventFocusLoss}
-            onClick={handleStrikethrough}
-          >
-            <span style={{ textDecoration: 'line-through' }}>S</span>
-          </Button>
-        </Tooltip>
-        <Tooltip content="行内代码" position="bottom">
-          <Button
-            size="small"
-            theme={isMarkActive('code') ? 'light' : 'borderless'}
-            type={isMarkActive('code') ? 'primary' : 'tertiary'}
-            className="format-toolbar-btn format-toolbar-code"
-            onMouseDown={preventFocusLoss}
-            onClick={handleInlineCode}
-          >
-            {'</>'}
-          </Button>
-        </Tooltip>
+        <Button
+          size="small"
+          theme={isMarkActive('strong') ? 'light' : 'borderless'}
+          type={isMarkActive('strong') ? 'primary' : 'tertiary'}
+          className="format-toolbar-btn"
+          aria-label="加粗 (Ctrl+B)"
+          onMouseDown={preventFocusLoss}
+          onClick={handleBold}
+        >
+          <strong>B</strong>
+        </Button>
+        <Button
+          size="small"
+          theme={isMarkActive('em') ? 'light' : 'borderless'}
+          type={isMarkActive('em') ? 'primary' : 'tertiary'}
+          className="format-toolbar-btn"
+          aria-label="斜体 (Ctrl+I)"
+          onMouseDown={preventFocusLoss}
+          onClick={handleItalic}
+        >
+          <em>I</em>
+        </Button>
+        <Button
+          size="small"
+          theme={isMarkActive('strikethrough') || isMarkActive('s') ? 'light' : 'borderless'}
+          type={isMarkActive('strikethrough') || isMarkActive('s') ? 'primary' : 'tertiary'}
+          className="format-toolbar-btn"
+          aria-label="删除线"
+          onMouseDown={preventFocusLoss}
+          onClick={handleStrikethrough}
+        >
+          <span style={{ textDecoration: 'line-through' }}>S</span>
+        </Button>
+        <Button
+          size="small"
+          theme={isMarkActive('code') ? 'light' : 'borderless'}
+          type={isMarkActive('code') ? 'primary' : 'tertiary'}
+          className="format-toolbar-btn format-toolbar-code"
+          aria-label="行内代码"
+          onMouseDown={preventFocusLoss}
+          onClick={handleInlineCode}
+        >
+          {'</>'}
+        </Button>
       </div>
 
       <div className="format-toolbar-divider" />
 
       <div className="format-toolbar-group">
-        <Tooltip content="无序列表" position="bottom">
-          <Button
-            size="small"
-            theme={isBlockActive('bullet_list') ? 'light' : 'borderless'}
-            type={isBlockActive('bullet_list') ? 'primary' : 'tertiary'}
-            className="format-toolbar-btn"
-            onMouseDown={preventFocusLoss}
-            onClick={handleBulletList}
-          >
-            •≡
-          </Button>
-        </Tooltip>
-        <Tooltip content="有序列表" position="bottom">
-          <Button
-            size="small"
-            theme={isBlockActive('ordered_list') ? 'light' : 'borderless'}
-            type={isBlockActive('ordered_list') ? 'primary' : 'tertiary'}
-            className="format-toolbar-btn"
-            onMouseDown={preventFocusLoss}
-            onClick={handleOrderedList}
-          >
-            1.
-          </Button>
-        </Tooltip>
-        <Tooltip content="引用块" position="bottom">
-          <Button
-            size="small"
-            theme={isBlockActive('blockquote') ? 'light' : 'borderless'}
-            type={isBlockActive('blockquote') ? 'primary' : 'tertiary'}
-            className="format-toolbar-btn"
-            onMouseDown={preventFocusLoss}
-            onClick={handleBlockquote}
-          >
-            ❝
-          </Button>
-        </Tooltip>
-        <Tooltip content="代码块" position="bottom">
-          <Button
-            size="small"
-            theme={isBlockActive('code_block') ? 'light' : 'borderless'}
-            type={isBlockActive('code_block') ? 'primary' : 'tertiary'}
-            className="format-toolbar-btn"
-            onMouseDown={preventFocusLoss}
-            onClick={handleCodeBlock}
-          >
-            {'{ }'}
-          </Button>
-        </Tooltip>
+        <Button
+          size="small"
+          theme={isBlockActive('bullet_list') ? 'light' : 'borderless'}
+          type={isBlockActive('bullet_list') ? 'primary' : 'tertiary'}
+          className="format-toolbar-btn"
+          aria-label="无序列表"
+          onMouseDown={preventFocusLoss}
+          onClick={handleBulletList}
+        >
+          •≡
+        </Button>
+        <Button
+          size="small"
+          theme={isBlockActive('ordered_list') ? 'light' : 'borderless'}
+          type={isBlockActive('ordered_list') ? 'primary' : 'tertiary'}
+          className="format-toolbar-btn"
+          aria-label="有序列表"
+          onMouseDown={preventFocusLoss}
+          onClick={handleOrderedList}
+        >
+          1.
+        </Button>
+        <Button
+          size="small"
+          theme={isBlockActive('blockquote') ? 'light' : 'borderless'}
+          type={isBlockActive('blockquote') ? 'primary' : 'tertiary'}
+          className="format-toolbar-btn"
+          aria-label="引用块"
+          onMouseDown={preventFocusLoss}
+          onClick={handleBlockquote}
+        >
+          ❝
+        </Button>
+        <Button
+          size="small"
+          theme={isBlockActive('code_block') ? 'light' : 'borderless'}
+          type={isBlockActive('code_block') ? 'primary' : 'tertiary'}
+          className="format-toolbar-btn"
+          aria-label="代码块"
+          onMouseDown={preventFocusLoss}
+          onClick={handleCodeBlock}
+        >
+          {'{ }'}
+        </Button>
       </div>
 
       <div className="format-toolbar-divider" />
 
       <div className="format-toolbar-group">
-        <Tooltip content="插入/移除链接" position="bottom">
-          <Button
-            size="small"
-            theme={isMarkActive('link') ? 'light' : 'borderless'}
-            type={isMarkActive('link') ? 'primary' : 'tertiary'}
-            className="format-toolbar-btn"
-            onMouseDown={preventFocusLoss}
-            onClick={handleInsertLink}
-          >
-            🔗
-          </Button>
-        </Tooltip>
+        <Button
+          size="small"
+          theme={isMarkActive('link') ? 'light' : 'borderless'}
+          type={isMarkActive('link') ? 'primary' : 'tertiary'}
+          className="format-toolbar-btn"
+          aria-label="插入/移除链接"
+          onMouseDown={preventFocusLoss}
+          onClick={handleInsertLink}
+        >
+          🔗
+        </Button>
       </div>
 
       <div className="format-toolbar-divider" />

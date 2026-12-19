@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Modal, Progress, Toast, Typography } from '../ui'
 import { exportFormatLabels, type ExportFormat, type ExportProgress } from '../../../shared/export'
 import type { HistoryDocumentActivity, WorkspaceEntry } from '../../../shared/types'
@@ -18,7 +18,7 @@ import {
 } from '../features/theme/theme'
 import { StatusBar } from './StatusBar'
 import { InlineNotice } from '../app/InlineNotice'
-import { SettingsPage, type PreferenceSection } from './SettingsPanel'
+import type { PreferenceSection } from './SettingsPanel'
 import { TitleBar } from './TitleBar'
 import { WorkspaceImagePreview } from './WorkspaceImagePreview'
 import { isWorkspaceImageResource } from './workspaceResource'
@@ -33,13 +33,27 @@ import { useExternalDocuments } from './app/useExternalDocuments'
 import { useExplorerResize } from './app/useExplorerResize'
 import { useTitleBarSearch } from './app/useTitleBarSearch'
 import { getAppActions, setAppActions } from './app/appActionsStore'
-import { ResourceExplorer } from './app/ResourceExplorer'
+import { reportStartupMark } from '../app/startupMarks'
 import {
   getDroppedFilePath,
   hasExternalFiles,
   isPathInsideWorkspace,
   restoreWorkspaceExpandedPaths
 } from './app/paths'
+
+/**
+ * The settings panel and the workspace explorer are only reachable through an
+ * explicit user action, but both used to sit in the entry chunk — so their
+ * code was parsed before the first frame even though the first document never
+ * needs them. Both now load on demand.
+ */
+const SettingsPage = lazy(() =>
+  import('./SettingsPanel').then((module) => ({ default: module.SettingsPage }))
+)
+
+const ResourceExplorer = lazy(() =>
+  import('./app/ResourceExplorer').then((module) => ({ default: module.ResourceExplorer }))
+)
 
 type AppView = 'editor' | 'recent' | 'settings'
 export function MainLayout(): React.JSX.Element {
@@ -226,6 +240,7 @@ export function MainLayout(): React.JSX.Element {
       }
 
       const result = await window.api.document.openPath(path)
+      reportStartupMark('renderer-content')
       if (result.ok) {
         addTab(
           {
@@ -936,6 +951,7 @@ export function MainLayout(): React.JSX.Element {
             window.api.recent.listWorkspaces(),
             window.api.session.getLastDocument()
           ])
+        reportStartupMark('renderer-init-ipc')
 
         if (cancelled) {
           return
@@ -1219,21 +1235,31 @@ export function MainLayout(): React.JSX.Element {
           <>
             <div className="editor-workspace" data-explorer-visible={isExplorerVisible}>
               {isExplorerVisible ? (
-                <ResourceExplorer
-                  workspaceRoot={workspaceRoot}
-                  workspaceTree={workspaceTree}
-                  selectedPath={document.path}
-                  expandedPaths={expandedWorkspacePaths}
-                  onOpenWorkspace={openWorkspaceFromExplorer}
-                  onOpenFile={openWorkspaceFile}
-                  onExpandedPathsChange={updateExpandedWorkspacePaths}
-                  onCreateWorkspaceEntry={createWorkspaceEntry}
-                  onRenameWorkspaceEntry={renameWorkspaceEntry}
-                  onDeleteWorkspaceEntry={deleteWorkspaceEntry}
-                  width={explorerWidth}
-                  onResizeStart={handleExplorerResizeStart}
-                  onResizeKeyDown={handleExplorerResizeKeyDown}
-                />
+                <Suspense
+                  fallback={
+                    <aside
+                      className="resource-explorer"
+                      aria-label="资源管理器"
+                      style={{ width: explorerWidth, flexBasis: explorerWidth }}
+                    />
+                  }
+                >
+                  <ResourceExplorer
+                    workspaceRoot={workspaceRoot}
+                    workspaceTree={workspaceTree}
+                    selectedPath={document.path}
+                    expandedPaths={expandedWorkspacePaths}
+                    onOpenWorkspace={openWorkspaceFromExplorer}
+                    onOpenFile={openWorkspaceFile}
+                    onExpandedPathsChange={updateExpandedWorkspacePaths}
+                    onCreateWorkspaceEntry={createWorkspaceEntry}
+                    onRenameWorkspaceEntry={renameWorkspaceEntry}
+                    onDeleteWorkspaceEntry={deleteWorkspaceEntry}
+                    width={explorerWidth}
+                    onResizeStart={handleExplorerResizeStart}
+                    onResizeKeyDown={handleExplorerResizeKeyDown}
+                  />
+                </Suspense>
               ) : null}
               <div className="editor-main">
                 <TabBar
@@ -1388,19 +1414,21 @@ export function MainLayout(): React.JSX.Element {
             }}
           />
         ) : (
-          <SettingsPage
-            key={settingsInitialSection}
-            settings={editorSettings}
-            updaterStatus={updater.status}
-            workspaceRoot={workspaceRoot}
-            initialSection={settingsInitialSection}
-            onBack={openEditorView}
-            onChange={(nextSettings) => {
-              updateSettings(nextSettings)
-            }}
-            onReset={() => void resetSettings()}
-            onCheckForUpdates={() => void checkForUpdates()}
-          />
+          <Suspense fallback={<section className="settings-page" aria-busy="true" />}>
+            <SettingsPage
+              key={settingsInitialSection}
+              settings={editorSettings}
+              updaterStatus={updater.status}
+              workspaceRoot={workspaceRoot}
+              initialSection={settingsInitialSection}
+              onBack={openEditorView}
+              onChange={(nextSettings) => {
+                updateSettings(nextSettings)
+              }}
+              onReset={() => void resetSettings()}
+              onCheckForUpdates={() => void checkForUpdates()}
+            />
+          </Suspense>
         )}
       </main>
       <CloseTabDecisionHost />

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Tooltip } from '../ui'
 import {
   IconMinusCircleStroked,
   IconPlusCircleStroked,
@@ -103,27 +102,19 @@ export function WorkspaceImagePreview({
             {dimensions.width} x {dimensions.height}
           </span>
         ) : null}
-        <Tooltip content="缩小" position="top">
-          <button type="button" aria-label="缩小" onClick={() => changeZoom(-1)}>
-            <IconMinusCircleStroked />
-          </button>
-        </Tooltip>
+        <button type="button" aria-label="缩小" onClick={() => changeZoom(-1)}>
+          <IconMinusCircleStroked />
+        </button>
         <span className="workspace-image-preview-zoom">{Math.round(zoom * 100)}%</span>
-        <Tooltip content="放大" position="top">
-          <button type="button" aria-label="放大" onClick={() => changeZoom(1)}>
-            <IconPlusCircleStroked />
-          </button>
-        </Tooltip>
-        <Tooltip content="原始尺寸" position="top">
-          <button type="button" aria-label="原始尺寸" onClick={() => setManualZoom(1)}>
-            <IconRealSizeStroked />
-          </button>
-        </Tooltip>
-        <Tooltip content="适应窗口" position="top">
-          <button type="button" aria-label="适应窗口" onClick={() => setManualZoom(null)}>
-            <IconShrink />
-          </button>
-        </Tooltip>
+        <button type="button" aria-label="放大" onClick={() => changeZoom(1)}>
+          <IconPlusCircleStroked />
+        </button>
+        <button type="button" aria-label="原始尺寸" onClick={() => setManualZoom(1)}>
+          <IconRealSizeStroked />
+        </button>
+        <button type="button" aria-label="适应窗口" onClick={() => setManualZoom(null)}>
+          <IconShrink />
+        </button>
       </div>
     </div>
   )

@@ -15,13 +15,63 @@ export interface MarkdownFrontmatterEntry {
   value: string | string[]
 }
 
-/** Minimal hast shape — avoids depending on @types/hast at runtime. */
+/**
+ * Minimal hast shape — avoids depending on @types/hast at runtime. */
 export interface HastNode {
   type: string
   tagName?: string
   value?: string
   properties?: Record<string, unknown>
   children?: HastNode[]
+}
+
+/** The mdast `code` node fields this pipeline reads. */
+interface MdastCodeNode {
+  type: string
+  value?: string
+  lang?: string | null
+  meta?: string | null
+}
+
+/** The slice of the mdast-to-hast state this handler needs. */
+interface HastState {
+  applyData(node: unknown, result: HastNode): HastNode
+}
+
+/**
+ * Fence metadata (````ts title="a.ts" {1,3}`) is dropped by the default
+ * handler, which only keeps the language class. The preview needs it for the
+ * file name and the highlighted-line spec, so it is carried through as
+ * `data-code-meta` and parsed by the renderer.
+ *
+ * The default handler returns the `<pre>` wrapper; this one must do the same
+ * or the renderer never sees a `pre > code` pair.
+ */
+function codeHandler(state: HastState, node: MdastCodeNode): HastNode {
+  const value = node.value ? `${node.value}\n` : ''
+  const properties: Record<string, unknown> = {}
+
+  if (node.lang) {
+    properties.className = [`language-${node.lang}`]
+  }
+
+  if (node.meta) {
+    properties.dataCodeMeta = node.meta
+  }
+
+  const code: HastNode = {
+    type: 'element',
+    tagName: 'code',
+    properties,
+    children: [{ type: 'text', value }]
+  }
+
+  return state.applyData(node, {
+    type: 'element',
+    tagName: 'pre',
+    properties: {},
+    children: [code]
+  })
 }
 
 export interface MarkdownAstResult {
@@ -44,7 +94,10 @@ export function buildMarkdownAst(content: string): MarkdownAstResult {
     .use(remarkParse)
     .use(remarkGfm)
     .use(remarkMath)
-    .use(remarkRehype, { allowDangerousHtml: true })
+    .use(remarkRehype, {
+      allowDangerousHtml: true,
+      handlers: { code: codeHandler as never }
+    })
     .use(rehypeRaw)
     .use(rehypeSanitize, markdownSanitizeSchema)
     .use(rehypeKatex)

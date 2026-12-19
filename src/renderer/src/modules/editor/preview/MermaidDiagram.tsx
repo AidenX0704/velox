@@ -70,25 +70,22 @@ export function MermaidDiagram({ definition }: MermaidDiagramProps): React.JSX.E
   }, [colorMode, definition, renderKey])
 
   return (
-    <figure
-      className="markdown-diagram markdown-diagram-embedded"
-      data-diagram-state={visibleDiagram.status}
-    >
-      <div className="markdown-diagram-viewport">
+    <figure className="md-diagram" data-diagram-state={visibleDiagram.status}>
+      <div className="md-diagram__viewport">
         {visibleDiagram.status === 'ready' && visibleDiagram.svg ? (
           <div
-            className="markdown-diagram-canvas"
+            className="md-diagram__canvas"
             role="img"
             aria-label="Mermaid 图表"
             dangerouslySetInnerHTML={{ __html: visibleDiagram.svg }}
           />
         ) : visibleDiagram.status === 'error' ? (
-          <div className="markdown-diagram-error">
+          <div className="md-diagram__error">
             <strong>图表渲染失败</strong>
             <span>{visibleDiagram.error}</span>
           </div>
         ) : (
-          <div className="markdown-diagram-loading" role="status">
+          <div className="md-diagram__loading" role="status">
             <span aria-hidden="true" />
             正在渲染图表…
           </div>

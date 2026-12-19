@@ -18,6 +18,9 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
+# Performance measurement output (cold-start / bundle samples)
+scripts/.perf/
+
 # Environment and local config
 .env
 .env.*

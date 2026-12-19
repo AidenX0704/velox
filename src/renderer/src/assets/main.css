@@ -1768,6 +1768,11 @@ textarea,
   background: var(--line-soft);
 }
 
+/* Source mode fetches CodeMirror on demand; the placeholder is a single column. */
+.editor-loading-body--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .editor-loading-column {
   display: flex;
   flex-direction: column;
@@ -1815,9 +1820,7 @@ textarea,
 }
 
 .semi-portal,
-.semi-portal-inner,
-.semi-tooltip-wrapper,
-.semi-tooltip {
+.semi-portal-inner {
   z-index: 1200 !important;
 }
 

@@ -1,0 +1,202 @@
+/*
+ * Velox markdown render — 3. surface（容器层）
+ * =============================================================================
+ *
+ * 同一套 .md 渲染层要长在两个地方：
+ *
+ *   1. 只读预览     .markdown-preview（导出 / 最近文件预览）
+ *   2. 富编辑器预览 .preview-edit-prosemirror .ProseMirror
+ *
+ * 这里只做「把 .md 接到应用外壳」的接线：阅读列的留白、用户字号/行高设置映射
+ * 到渲染令牌、以及编辑器自身需要的 min-height / 滚动行为。任何排印值都不该
+ * 出现在这个文件里 —— 那是 content.css 的职责。
+ */
+
+/* ── 用户设置 → 渲染令牌 ────────────────────────────────────────────── */
+
+.markdown-preview,
+.preview-edit-prosemirror .ProseMirror {
+  /* 正文尺寸由设置面板控制；标题按固定模数比跟随，天然保持设计稿比例。 */
+  --md-size-body: var(--preview-font-size, 1rem);
+  --md-leading-body: var(--preview-line-height, 1.68);
+}
+
+/* ── 渲染面 1：只读预览 ─────────────────────────────────────────────── */
+
+.markdown-preview {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100%;
+  margin: 0;
+  padding: 40px clamp(24px, 4vw, 48px) 96px;
+  background: var(--md-surface);
+  user-select: text;
+}
+
+.preview-pane {
+  min-width: 0;
+  overflow: auto;
+  background: var(--md-surface);
+}
+
+/* ── 渲染面 2：富编辑器预览 ─────────────────────────────────────────── */
+
+.preview-edit-shell {
+  --preview-edit-content-width: var(--preview-max-width, 720px);
+  --preview-edit-page-padding-x: clamp(32px, 6vw, 96px);
+  --preview-edit-outline-width: 260px;
+
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 1fr) var(--preview-edit-outline-width);
+  min-height: 100%;
+  overflow: visible;
+  background: var(--md-surface);
+}
+
+.preview-edit-prosemirror {
+  grid-row: 2;
+  grid-column: 1;
+  width: 100%;
+  min-height: calc(100% - 40px);
+  overflow: visible;
+}
+
+.preview-edit-shell[data-width-mode='wide'] {
+  --preview-edit-content-width: calc(var(--preview-max-width, 720px) + 420px);
+  --preview-edit-page-padding-x: clamp(20px, 3vw, 56px);
+}
+
+.preview-edit-shell[data-width-mode='standard'] {
+  --preview-edit-content-width: var(--preview-max-width, 720px);
+  --preview-edit-page-padding-x: clamp(32px, 6vw, 96px);
+}
+
+.preview-edit-shell[data-width-mode='narrow'] {
+  --preview-edit-content-width: max(680px, calc(var(--preview-max-width, 720px) - 220px));
+  --preview-edit-page-padding-x: clamp(40px, 8vw, 128px);
+}
+
+.preview-edit-prosemirror .ProseMirror {
+  box-sizing: border-box;
+  width: min(
+    var(--preview-edit-content-width),
+    calc(100% - var(--preview-edit-page-padding-x) * 2)
+  );
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 40px 0 96px;
+  /* 源码保真：连续空格与硬换行必须原样保留 */
+  white-space: pre-wrap;
+  word-break: break-word;
+  outline: none;
+  -webkit-text-decoration-skip: none;
+}
+
+.preview-edit-prosemirror .ProseMirror > :first-child {
+  margin-top: 0;
+}
+
+.preview-edit-shell .format-toolbar {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.preview-edit-shell .document-outline {
+  position: sticky;
+  top: 64px;
+  right: auto;
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  align-self: start;
+  width: var(--preview-edit-outline-width);
+  max-height: min(72vh, calc(100vh - var(--titlebar-height) - 128px));
+}
+
+/* ── 编辑器模式外壳（源码 / 预览共用）─────────────────────────────── */
+
+.editor-mode-shell {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.editor-with-outline {
+  --document-outline-width: 260px;
+
+  display: grid;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) var(--document-outline-width);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.editor-with-outline:has(> .document-outline[data-collapsed='true']) {
+  --document-outline-width: 48px;
+}
+
+.editor-with-outline > .source-editor {
+  grid-row: 1;
+  grid-column: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.editor-with-outline > .document-outline {
+  position: relative;
+  top: auto;
+  right: auto;
+  grid-row: 1;
+  grid-column: 2;
+  width: var(--document-outline-width);
+  height: 100%;
+  max-height: none;
+  padding: 12px 18px 12px 16px;
+  background: var(--surface-base);
+}
+
+.preview-readonly-pane {
+  grid-row: 1 / span 2;
+  grid-column: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.preview-edit-shell-readonly[data-preview-centered='true'] .markdown-preview {
+  width: min(var(--preview-max-width, 720px), calc(100% - 64px));
+  margin-inline: auto;
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.markdown-preview-edit {
+  height: 100%;
+  overflow: auto;
+  width: 100%;
+  margin: 0;
+  padding: 24px 32px 96px;
+  border: 0;
+  border-radius: 0;
+  background: var(--md-surface);
+  box-shadow: none;
+  outline: none;
+}
+
+.preview-advanced-notice {
+  position: sticky;
+  z-index: 6;
+  top: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--md-line);
+  color: var(--warning);
+  background: color-mix(in oklab, var(--warning) 10%, var(--surface-base));
+  font-size: 13px;
+}

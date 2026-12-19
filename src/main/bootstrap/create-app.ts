@@ -32,8 +32,11 @@ const supportedDocumentExtensions = /\.(md|markdown|mdown|mkd|txt)$/i
 let windowManager: WindowManager | undefined
 let pendingOpenFile: string | null = null
 let fileWatchService: FileWatchService | undefined
-let bootstrapMarks: Array<[string, number]> = []
+const bootstrapMarks: Array<[string, number]> = []
+let flushedMarkCount = 0
 let rendererReported = false
+let documentVisibleReported = false
+let deferredInstall: (() => void) | undefined
 const bootStartedAt = performance.now()
 
 function mark(name: string): void {
@@ -170,8 +173,23 @@ export async function createApp(): Promise<void> {
     try {
       const services = createServices()
       registerIpc(services)
-      new MenuService(appWindowManager).install()
       mark('services-ready')
+
+      // The native menu and the updater are not needed for anything the user
+      // sees first. Building them right here put them in the exact window
+      // where the renderer is parsing its entry bundle, and on a cold start
+      // that contention showed up as extra delay before the first frame. They
+      // are installed once the document is on screen.
+      deferredInstall = () => {
+        try {
+          new MenuService(appWindowManager).install()
+          mark('menu-ready')
+        } catch (error) {
+          logger.error('Menu installation failed', error)
+        }
+
+        void services.updaterService.install()
+      }
 
       setTimeout(() => {
         void services.updaterService.checkForUpdates()
@@ -204,19 +222,33 @@ export async function createApp(): Promise<void> {
 
     mark('renderer-not-ready-10s')
     flushStartupMarks()
+    runDeferredInstall()
   }, 10_000)
 
   logger.info('Velox main process started')
 }
 
 function flushStartupMarks(): void {
-  if (bootstrapMarks.length === 0) {
+  if (bootstrapMarks.length === flushedMarkCount) {
     return
   }
 
+  flushedMarkCount = bootstrapMarks.length
+
   const rows = bootstrapMarks.map(([name, at]) => `${name}=${at.toFixed(1)}ms`)
   logger.info(`Startup timeline: ${rows.join(' ')}`)
-  bootstrapMarks = []
+}
+
+/** Runs the work that was held back until the first document was on screen. */
+function runDeferredInstall(): void {
+  const install = deferredInstall
+
+  if (!install) {
+    return
+  }
+
+  deferredInstall = undefined
+  install()
 }
 
 /** Called over IPC once the renderer has produced its first real frame. */
@@ -224,10 +256,56 @@ export function markRendererReady(): void {
   rendererReported = true
   mark('renderer-ready')
   flushStartupMarks()
+
+  // Safety net: if the document never reports in (an error, an empty view),
+  // the deferred work still runs rather than never installing the menu.
+  setTimeout(() => {
+    runDeferredInstall()
+  }, 3000)
+}
+
+/**
+ * Called over IPC for renderer-side milestones.
+ *
+ * The renderer has its own clock, but the interesting question is "how long
+ * after the process started", so the mark is recorded on the main process'
+ * clock and lands on the same timeline as everything else.
+ */
+export function markStartup(name: string): void {
+  mark(name)
+  flushStartupMarks()
+}
+
+/**
+ * Called over IPC once a document is actually painted on screen.
+ *
+ * `renderer-ready` only proves the shell appeared. The number the user
+ * actually feels is "double-click a .md → the document is readable", so that
+ * is what this mark records.
+ */
+export function markDocumentVisible(path?: string): void {
+  if (documentVisibleReported) {
+    return
+  }
+
+  documentVisibleReported = true
+  mark('document-visible')
+
+  if (path) {
+    logger.info(`First document visible: ${path}`)
+  }
+
+  flushStartupMarks()
+
+  // Only now is the browser process free again: the renderer has its document
+  // and no longer needs the main process for the file. Anything heavy that was
+  // held back can run.
+  runDeferredInstall()
 }
 
 function createServices(): MainServices {
   const database = getDatabase()
+  mark('db-ready')
   const settingsService = new SettingsService()
   const recentService = new RecentService(new RecentRepository(database))
   const historyService = new HistoryService(new HistoryRepository(database))
@@ -235,8 +313,6 @@ function createServices(): MainServices {
   const preferencesService = new PreferencesService(new PreferencesRepository(database))
   const watcher = new FileWatchService()
   fileWatchService = watcher
-
-  updaterService.install()
 
   return {
     appService: new AppService(),

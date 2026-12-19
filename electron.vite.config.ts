@@ -2,17 +2,54 @@ import { resolve } from 'path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 
+/**
+ * electron-vite defaults every build to `minify: false`, so the app was
+ * shipped as unminified source — React DOM alone was 540 KB of it, and the
+ * renderer entry chunk 691 KB. Parsing that on every cold start is pure cost.
+ *
+ * Release builds are minified; the dev server keeps readable output so stack
+ * traces stay useful while working.
+ *
+ * The main process stays unminified on purpose: it is only ~106 KB, and
+ * `main.log` is where production failures get diagnosed — mangled stack
+ * traces there would cost more than the few milliseconds of parsing.
+ */
+const isProduction = process.env.NODE_ENV === 'production'
+
 export default defineConfig({
   main: {},
-  preload: {},
+  preload: {
+    build: {
+      minify: isProduction
+    }
+  },
   renderer: {
     resolve: {
-      alias: {
-        '@renderer': resolve('src/renderer/src')
-      }
+      alias: [
+        {
+          find: '@renderer',
+          replacement: resolve('src/renderer/src')
+        },
+        {
+          /**
+           * KaTeX ships two builds and the package's `exports` map hands each
+           * importer a different one: ESM importers get `dist/katex.mjs`,
+           * CommonJS importers get `dist/katex.js`. `markdown-it-texmath` is
+           * CommonJS, so both builds ended up in the bundle — ~585 KB of the
+           * editor path was a second copy of the same library. Pinning every
+           * importer to one build keeps a single copy.
+           *
+           * The exact-match regex is deliberate: a plain `katex` alias would
+           * also swallow `katex/dist/katex.min.css`.
+           */
+          find: /^katex$/,
+          replacement: resolve('node_modules/katex/dist/katex.js')
+        }
+      ]
     },
     plugins: [react()],
     build: {
+      minify: isProduction,
       rollupOptions: {
         output: {
           /**

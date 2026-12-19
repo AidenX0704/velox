@@ -4,6 +4,8 @@ export const ipcChannels = {
     openFile: 'app:open-file',
     getPendingOpenFile: 'app:get-pending-open-file',
     reportReady: 'app:report-ready',
+    reportDocumentVisible: 'app:report-document-visible',
+    reportStartupMark: 'app:report-startup-mark',
     getLaunchOptions: 'app:get-launch-options'
   },
   window: {

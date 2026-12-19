@@ -1,0 +1,2883 @@
+<!doctype html>
+<html lang="zh-CN" data-color-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Velox · Markdown 渲染设计令牌 v1</title>
+    <meta
+      name="description"
+      content="Velox Markdown 渲染层设计令牌（--md-*）与全样式渲染样张，用于评审。"
+    />
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         TOKENS — 渲染令牌层
+         ═══════════════════════════════════════════════════════════════════
+         命名规范：--md-<类别>-<角色>
+           分类：surface / text / line / mark / callout / type / space / shape / syntax
+         分层：
+           0  base   继承自 src/renderer/src/styles/tokens.css（此处内联以便离线预览）
+           1  md     渲染语义层 —— 只依赖 base，不依赖具体组件
+           2  组件   见下方 md-components（此文件内已实现全部规则）
+         ═══════════════════════════════════════════════════════════════════ -->
+    <style id="md-tokens">
+      /* ── 0. base · 基础语义层（与 tokens.css 同源）────────────────────── */
+      :root,
+      :root[data-color-mode='light'] {
+        color-scheme: light;
+
+        --surface-sunken: #eeedea;
+        --surface-canvas: #f5f5f3;
+        --surface-base: #fcfcfb;
+        --surface-raised: #ffffff;
+        --surface-overlay: #ffffff;
+
+        --text-primary: #1c1b19;
+        --text-secondary: #56534b;
+        --text-tertiary: #6f6b62;
+        --text-disabled: #a5a199;
+
+        --accent-fill: #2563eb;
+        --accent-fill-hover: #1d4ed8;
+        --accent-text: #1d4ed8;
+        --label-on-accent: #ffffff;
+
+        --success: #15803d;
+        --warning: #b45309;
+        --danger: #b4432f;
+        --important: #6d28d9;
+
+        --hairline: color-mix(in oklab, #1c1b19 7%, transparent);
+        --hairline-strong: color-mix(in oklab, #1c1b19 11%, transparent);
+        --selection: color-mix(in oklab, #2563eb 18%, transparent);
+        --scrollbar-thumb: rgba(28, 27, 25, 0.26);
+        --scrollbar-thumb-hover: rgba(28, 27, 25, 0.42);
+
+        --w-body: 400;
+        --w-medium: 520;
+        --w-strong: 700;
+        --w-label: 600;
+        --w-heading: 620;
+
+        --font-sans:
+          -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+          'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+        --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-color-mode='light']) {
+          color-scheme: dark;
+
+          --surface-sunken: #0b0b0a;
+          --surface-canvas: #0b0b0a;
+          --surface-base: #131312;
+          --surface-raised: #1a1a19;
+          --surface-overlay: #20201e;
+
+          --text-primary: #e8e6e1;
+          --text-secondary: #a8a49b;
+          --text-tertiary: #8d8981;
+          --text-disabled: #6f6b63;
+
+          --accent-fill: #4f8cff;
+          --accent-fill-hover: #6ea3ff;
+          --accent-text: #6ea3ff;
+          --label-on-accent: #0b0b0a;
+
+          --success: #79c8a8;
+          --warning: #e8b463;
+          --danger: #e08b78;
+          --important: #a78bfa;
+
+          --hairline: color-mix(in oklab, #e8e6e1 7%, transparent);
+          --hairline-strong: color-mix(in oklab, #e8e6e1 11%, transparent);
+          --selection: color-mix(in oklab, #4f8cff 22%, transparent);
+          --scrollbar-thumb: rgba(232, 230, 225, 0.22);
+          --scrollbar-thumb-hover: rgba(232, 230, 225, 0.36);
+
+          /* 暗色降权 40：400→360 / 520→480 / 700→660 / 600→560 / 620→580 */
+          --w-body: 360;
+          --w-medium: 480;
+          --w-strong: 660;
+          --w-label: 560;
+          --w-heading: 580;
+        }
+      }
+
+      :root[data-color-mode='dark'] {
+        color-scheme: dark;
+
+        --surface-sunken: #0b0b0a;
+        --surface-canvas: #0b0b0a;
+        --surface-base: #131312;
+        --surface-raised: #1a1a19;
+        --surface-overlay: #20201e;
+
+        --text-primary: #e8e6e1;
+        --text-secondary: #a8a49b;
+        --text-tertiary: #8d8981;
+        --text-disabled: #6f6b63;
+
+        --accent-fill: #4f8cff;
+        --accent-fill-hover: #6ea3ff;
+        --accent-text: #6ea3ff;
+        --label-on-accent: #0b0b0a;
+
+        --success: #79c8a8;
+        --warning: #e8b463;
+        --danger: #e08b78;
+        --important: #a78bfa;
+
+        --hairline: color-mix(in oklab, #e8e6e1 7%, transparent);
+        --hairline-strong: color-mix(in oklab, #e8e6e1 11%, transparent);
+        --selection: color-mix(in oklab, #4f8cff 22%, transparent);
+        --scrollbar-thumb: rgba(232, 230, 225, 0.22);
+        --scrollbar-thumb-hover: rgba(232, 230, 225, 0.36);
+
+        --w-body: 360;
+        --w-medium: 480;
+        --w-strong: 660;
+        --w-label: 560;
+        --w-heading: 580;
+      }
+
+      /* ── 1. md · 渲染语义层 ──────────────────────────────────────────────
+         组件样式只能引用本层令牌，禁止出现字面色值。
+         暗色只覆盖「随模式变化」的那几条，其余由 base 层自动带出。          */
+      :root {
+        /* ── 1.1 表面 ─────────────────────────────────────────────────── */
+        --md-surface: var(--surface-base);
+        --md-surface-raised: var(--surface-raised);
+        --md-surface-sunken: var(--surface-canvas);
+        --md-surface-code: color-mix(in oklab, var(--surface-canvas), #1c1b19 4%);
+        --md-surface-code-head: color-mix(in oklab, var(--surface-canvas), #1c1b19 6.5%);
+        --md-surface-inline-code: color-mix(in oklab, var(--surface-canvas), #1c1b19 6%);
+        --md-surface-table-head: color-mix(in oklab, var(--surface-base), #1c1b19 2.4%);
+        --md-surface-quote: color-mix(in oklab, var(--surface-canvas) 72%, var(--surface-base));
+        --md-surface-callout: var(--surface-raised);
+        --md-surface-code-title: color-mix(in oklab, var(--surface-canvas), #1c1b19 8%);
+        --md-surface-source: var(--surface-canvas);
+
+        /* ── 1.2 文本 ─────────────────────────────────────────────────── */
+        --md-text: var(--text-primary);
+        --md-text-muted: var(--text-secondary);
+        --md-text-subtle: var(--text-tertiary);
+        --md-text-accent: var(--accent-text);
+        --md-text-inline-code: color-mix(in oklab, var(--text-primary) 82%, var(--accent-text));
+
+        /* ── 1.3 线条 ─────────────────────────────────────────────────── */
+        --md-line: var(--hairline);
+        --md-line-strong: var(--hairline-strong);
+        --md-line-soft: color-mix(in oklab, var(--text-primary) 5%, transparent);
+        --md-line-code: var(--hairline);
+        --md-line-table: var(--hairline);
+        --md-line-callout: color-mix(in oklab, var(--text-primary) 8%, transparent);
+        --md-line-quote: color-mix(in oklab, var(--accent-fill) 42%, transparent);
+
+        /* ── 1.4 行内标记 ─────────────────────────────────────────────── */
+        --md-mark-bg: color-mix(in oklab, #facc15 34%, transparent);
+        --md-ins-bg: color-mix(in oklab, var(--success) 14%, transparent);
+        --md-underline: color-mix(in oklab, var(--accent-fill) 45%, transparent);
+        --md-kbd-bg: var(--surface-raised);
+        --md-kbd-line: color-mix(in oklab, var(--text-primary) 14%, transparent);
+        --md-kbd-shadow: color-mix(in oklab, var(--text-primary) 9%, transparent);
+        --md-selection: var(--selection);
+
+        /* ── 1.5 提示块 ───────────────────────────────────────────────── */
+        --md-callout-note: var(--accent-text);
+        --md-callout-tip: var(--success);
+        --md-callout-warning: var(--warning);
+        --md-callout-caution: var(--danger);
+        --md-callout-important: var(--important);
+
+        /* ── 1.6 排版 ─────────────────────────────────────────────────── */
+        --md-font: var(--font-sans);
+        --md-font-code: var(--font-mono);
+        --md-font-math: 'Latin Modern Math', Cambria Math, 'Times New Roman', serif;
+
+        --md-size-h1: 2rem;
+        --md-size-h2: 1.625rem;
+        --md-size-h3: 1.375rem;
+        --md-size-h4: 1.125rem;
+        --md-size-h5: 1rem;
+        --md-size-h6: 0.875rem;
+        --md-size-body: 1rem;
+        --md-size-code: 0.875rem;
+        --md-size-caption: 0.8125rem;
+
+        --md-leading-h1: 1.16;
+        --md-leading-h2: 1.2;
+        --md-leading-h3: 1.26;
+        --md-leading-h4: 1.35;
+        --md-leading-h5: 1.4;
+        --md-leading-h6: 1.4;
+        --md-leading-body: 1.68;
+        --md-leading-code: 1.6;
+
+        --md-weight-body: var(--w-body);
+        --md-weight-heading: var(--w-heading);
+        --md-weight-strong: var(--w-strong);
+        --md-weight-label: var(--w-label);
+
+        --md-tracking-heading: -0.005em;
+        --md-tracking-h1: -0.012em;
+        --md-tracking-caps: 0.04em;
+
+        --md-measure: 68ch;
+
+        /* ── 1.7 间距 ─────────────────────────────────────────────────── */
+        --md-space-1: 0.25rem;
+        --md-space-2: 0.375rem;
+        --md-space-3: 0.5rem;
+        --md-space-4: 0.75rem;
+        --md-space-5: 1rem;
+        --md-space-6: 1.5rem;
+        --md-space-7: 2rem;
+        --md-space-8: 3rem;
+
+        --md-flow-body: 0.78em;
+        --md-flow-block: 1.2em;
+        --md-flow-heading-h2: 1.9em;
+        --md-flow-heading-h3: 1.7em;
+        --md-flow-heading-h4: 1.5em;
+        --md-flow-heading-h5: 1.35em;
+        --md-flow-heading-h6: 1.3em;
+        --md-gap-inline: 0.35em;
+        --md-pad-code: 0.95rem 1.1rem;
+        --md-pad-block: 0.9rem 1.05rem;
+
+        /* ── 1.8 形状 ─────────────────────────────────────────────────── */
+        --md-radius-code: 10px;
+        --md-radius-block: 8px;
+        --md-radius-inline: 5px;
+        --md-radius-pill: 999px;
+
+        /* ── 1.9 动效 ─────────────────────────────────────────────────── */
+        --md-ease: var(--ease-out-quart);
+        --md-dur-hover: 140ms;
+
+        /* ── 1.10 代码与表格 ───────────────────────────────────────────── */
+        --md-code-line-number: color-mix(in oklab, var(--text-primary) 38%, transparent);
+        --md-code-line-number-active: color-mix(in oklab, var(--text-primary) 62%, transparent);
+        --md-code-diff-add-bg: color-mix(in oklab, var(--success) 12%, transparent);
+        --md-code-diff-del-bg: color-mix(in oklab, var(--danger) 12%, transparent);
+        --md-code-diff-mark: color-mix(in oklab, var(--text-primary) 9%, transparent);
+        --md-code-line-hl-bg: color-mix(in oklab, var(--accent-fill) 12%, transparent);
+        --md-table-row-hover: color-mix(in oklab, var(--text-primary) 3%, transparent);
+        --md-table-zebra: color-mix(in oklab, var(--text-primary) 1.8%, transparent);
+        --md-table-shadow: color-mix(in oklab, var(--text-primary) 13%, transparent);
+        --md-source-text: var(--text-secondary);
+        --md-source-marker: color-mix(in oklab, var(--accent-fill) 58%, transparent);
+
+        /* ── 1.11 语法高亮（浅色）─────────────────────────────────────── */
+        --md-syntax-keyword: #cf222e;
+        --md-syntax-string: #0a3069;
+        --md-syntax-number: #0550ae;
+        --md-syntax-comment: #6e7781;
+        --md-syntax-function: #8250df;
+        --md-syntax-tag: #116329;
+        --md-syntax-attribute: #0550ae;
+        --md-syntax-variable: #953800;
+        --md-syntax-operator: #cf222e;
+        --md-syntax-constant: #0550ae;
+        --md-syntax-punctuation: #57606a;
+      }
+
+      /* 暗色渲染差异：表面混合、标记底色、语法高亮、引用底色 */
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-color-mode='light']) {
+          --md-surface-code: color-mix(in oklab, var(--surface-raised), #ffffff 5%);
+          --md-surface-code-head: color-mix(in oklab, var(--surface-raised), #ffffff 8%);
+          --md-surface-inline-code: color-mix(in oklab, var(--surface-raised), #ffffff 9%);
+          --md-surface-table-head: color-mix(in oklab, var(--surface-base), #ffffff 3%);
+          --md-surface-quote: color-mix(in oklab, var(--surface-raised) 70%, var(--surface-base));
+          --md-text-inline-code: #d6d3cc;
+          --md-line-soft: color-mix(in oklab, #e8e6e1 6%, transparent);
+          --md-mark-bg: color-mix(in oklab, #facc15 26%, transparent);
+          --md-ins-bg: color-mix(in oklab, var(--success) 18%, transparent);
+          --md-underline: color-mix(in oklab, var(--accent-fill) 55%, transparent);
+          --md-kbd-line: color-mix(in oklab, #e8e6e1 16%, transparent);
+          --md-kbd-shadow: color-mix(in oklab, #e8e6e1 10%, transparent);
+
+          --md-surface-code-title: color-mix(in oklab, var(--surface-raised), #ffffff 11%);
+          --md-code-line-number: color-mix(in oklab, #e8e6e1 34%, transparent);
+          --md-code-line-number-active: color-mix(in oklab, #e8e6e1 60%, transparent);
+          --md-code-diff-add-bg: color-mix(in oklab, var(--success) 17%, transparent);
+          --md-code-diff-del-bg: color-mix(in oklab, var(--danger) 17%, transparent);
+          --md-code-diff-mark: color-mix(in oklab, #e8e6e1 12%, transparent);
+          --md-code-line-hl-bg: color-mix(in oklab, var(--accent-fill) 16%, transparent);
+          --md-table-row-hover: color-mix(in oklab, #ffffff 4%, transparent);
+          --md-table-zebra: color-mix(in oklab, #ffffff 2.4%, transparent);
+          --md-table-shadow: color-mix(in oklab, #e8e6e1 16%, transparent);
+
+          --md-syntax-keyword: #ff7b72;
+          --md-syntax-string: #a5d6ff;
+          --md-syntax-number: #79c0ff;
+          --md-syntax-comment: #8b949e;
+          --md-syntax-function: #d2a8ff;
+          --md-syntax-tag: #7ee787;
+          --md-syntax-attribute: #79c0ff;
+          --md-syntax-variable: #ffa657;
+          --md-syntax-operator: #ff7b72;
+          --md-syntax-constant: #79c0ff;
+          --md-syntax-punctuation: #8b949e;
+        }
+      }
+
+      :root[data-color-mode='dark'] {
+        --md-surface-code: color-mix(in oklab, var(--surface-raised), #ffffff 5%);
+        --md-surface-code-head: color-mix(in oklab, var(--surface-raised), #ffffff 8%);
+        --md-surface-inline-code: color-mix(in oklab, var(--surface-raised), #ffffff 9%);
+        --md-surface-table-head: color-mix(in oklab, var(--surface-base), #ffffff 3%);
+        --md-surface-quote: color-mix(in oklab, var(--surface-raised) 70%, var(--surface-base));
+        --md-text-inline-code: #d6d3cc;
+        --md-line-soft: color-mix(in oklab, #e8e6e1 6%, transparent);
+        --md-mark-bg: color-mix(in oklab, #facc15 26%, transparent);
+        --md-ins-bg: color-mix(in oklab, var(--success) 18%, transparent);
+        --md-underline: color-mix(in oklab, var(--accent-fill) 55%, transparent);
+        --md-kbd-line: color-mix(in oklab, #e8e6e1 16%, transparent);
+        --md-kbd-shadow: color-mix(in oklab, #e8e6e1 10%, transparent);
+
+        --md-surface-code-title: color-mix(in oklab, var(--surface-raised), #ffffff 11%);
+        --md-code-line-number: color-mix(in oklab, #e8e6e1 34%, transparent);
+        --md-code-line-number-active: color-mix(in oklab, #e8e6e1 60%, transparent);
+        --md-code-diff-add-bg: color-mix(in oklab, var(--success) 17%, transparent);
+        --md-code-diff-del-bg: color-mix(in oklab, var(--danger) 17%, transparent);
+        --md-code-diff-mark: color-mix(in oklab, #e8e6e1 12%, transparent);
+        --md-code-line-hl-bg: color-mix(in oklab, var(--accent-fill) 16%, transparent);
+        --md-table-row-hover: color-mix(in oklab, #ffffff 4%, transparent);
+        --md-table-zebra: color-mix(in oklab, #ffffff 2.4%, transparent);
+        --md-table-shadow: color-mix(in oklab, #e8e6e1 16%, transparent);
+
+        --md-syntax-keyword: #ff7b72;
+        --md-syntax-string: #a5d6ff;
+        --md-syntax-number: #79c0ff;
+        --md-syntax-comment: #8b949e;
+        --md-syntax-function: #d2a8ff;
+        --md-syntax-tag: #7ee787;
+        --md-syntax-attribute: #79c0ff;
+        --md-syntax-variable: #ffa657;
+        --md-syntax-operator: #ff7b72;
+        --md-syntax-constant: #79c0ff;
+        --md-syntax-punctuation: #8b949e;
+      }
+    </style>
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         COMPONENTS — 组件层：只允许引用 --md-* / --surface-* / --text-* 令牌
+         ═══════════════════════════════════════════════════════════════════ -->
+    <style id="md-components">
+      .md {
+        max-width: var(--md-measure);
+        margin: 0 auto;
+        font-family: var(--md-font);
+        font-size: var(--md-size-body);
+        line-height: var(--md-leading-body);
+        color: var(--md-text);
+        text-wrap: pretty;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .md ::selection {
+        background: var(--md-selection);
+      }
+
+      /* ── 标题 ───────────────────────────────────────────────────────── */
+      .md :is(h1, h2, h3, h4, h5, h6) {
+        position: relative;
+        margin: 0;
+        font-weight: var(--md-weight-heading);
+        letter-spacing: var(--md-tracking-heading);
+        text-wrap: balance;
+        scroll-margin-top: 32px;
+      }
+
+      .md h1 {
+        font-size: var(--md-size-h1);
+        line-height: var(--md-leading-h1);
+        letter-spacing: var(--md-tracking-h1);
+      }
+
+      .md h2 {
+        margin-top: var(--md-flow-heading-h2);
+        padding-bottom: 0.3em;
+        font-size: var(--md-size-h2);
+        line-height: var(--md-leading-h2);
+        box-shadow: inset 0 -1px 0 var(--md-line);
+      }
+
+      .md h3 {
+        margin-top: var(--md-flow-heading-h3);
+        font-size: var(--md-size-h3);
+        line-height: var(--md-leading-h3);
+      }
+
+      .md h4 {
+        margin-top: var(--md-flow-heading-h4);
+        font-size: var(--md-size-h4);
+        line-height: var(--md-leading-h4);
+      }
+
+      .md h5 {
+        margin-top: var(--md-flow-heading-h5);
+        font-size: var(--md-size-h5);
+        line-height: var(--md-leading-h5);
+      }
+
+      .md h6 {
+        margin-top: var(--md-flow-heading-h6);
+        color: var(--md-text-muted);
+        font-size: var(--md-size-h6);
+        line-height: var(--md-leading-h6);
+        letter-spacing: var(--md-tracking-caps);
+      }
+
+      .md h2 + *,
+      .md h3 + *,
+      .md h4 + * {
+        margin-top: var(--md-flow-body);
+      }
+
+      .md-anchor {
+        position: absolute;
+        left: -0.9em;
+        width: 0.9em;
+        color: var(--md-text-subtle);
+        font-weight: var(--md-weight-body);
+        text-decoration: none;
+        opacity: 0;
+        transition: opacity var(--md-dur-hover) var(--md-ease);
+      }
+
+      .md :is(h1, h2, h3, h4, h5, h6):hover .md-anchor {
+        opacity: 0.65;
+      }
+
+      /* ── 段落与流 ───────────────────────────────────────────────────── */
+      .md p {
+        margin: var(--md-flow-body) 0;
+      }
+
+      .md p:first-child {
+        margin-top: 0;
+      }
+
+      .md p:last-child {
+        margin-bottom: 0;
+      }
+
+      .md p:has(+ ul),
+      .md p:has(+ ol) {
+        margin-bottom: 0.3em;
+      }
+
+      .md hr {
+        height: 1px;
+        margin: 2.2em 0;
+        border: 0;
+        background: linear-gradient(
+          90deg,
+          transparent,
+          var(--md-line) 12%,
+          var(--md-line) 88%,
+          transparent
+        );
+      }
+
+      /* ── 列表 ───────────────────────────────────────────────────────── */
+      .md ul,
+      .md ol {
+        margin: var(--md-flow-body) 0;
+        padding-left: 1.45em;
+      }
+
+      .md li {
+        margin: 0.34em 0;
+        padding-left: 0.16em;
+      }
+
+      .md li > p {
+        margin: 0.24em 0;
+      }
+
+      .md li > ul,
+      .md li > ol {
+        margin: 0.32em 0;
+      }
+
+      .md li::marker {
+        color: var(--md-text-accent);
+        font-weight: var(--md-weight-strong);
+      }
+
+      .md ul ul {
+        list-style-type: circle;
+      }
+
+      .md ul ul ul {
+        list-style-type: square;
+      }
+
+      .md ol ol {
+        list-style-type: lower-alpha;
+      }
+
+      .md ol ol ol {
+        list-style-type: lower-roman;
+      }
+
+      .md .task-list-item {
+        list-style: none;
+      }
+
+      .md .task-list-item input[type='checkbox'] {
+        width: 15px;
+        height: 15px;
+        margin: 0 0.5em 0 -1.35em;
+        accent-color: var(--md-text-accent);
+        vertical-align: -0.12em;
+      }
+
+      .md .task-list-item:has(input:checked) {
+        color: var(--md-text-subtle);
+        text-decoration: line-through;
+        text-decoration-color: color-mix(in srgb, var(--md-text-subtle) 72%, transparent);
+      }
+
+      /* ── 引用 ───────────────────────────────────────────────────────── */
+      .md blockquote {
+        margin: var(--md-flow-block) 0;
+        padding: 0.72em 1.05em;
+        border-inline-start: 2px solid var(--md-line-quote);
+        border-radius: 0 var(--md-radius-block) var(--md-radius-block) 0;
+        color: var(--md-text-muted);
+        background: var(--md-surface-quote);
+      }
+
+      .md blockquote > :first-child {
+        margin-top: 0;
+      }
+
+      .md blockquote > :last-child {
+        margin-bottom: 0;
+      }
+
+      .md blockquote blockquote {
+        margin: 0.8em 0;
+        background: transparent;
+      }
+
+      .md blockquote footer {
+        margin-top: 0.55em;
+        color: var(--md-text-subtle);
+        font-size: var(--md-size-caption);
+      }
+
+      .md blockquote footer::before {
+        content: '— ';
+      }
+
+      /* ── 提示块 ─────────────────────────────────────────────────────── */
+      .md-callout {
+        --md-callout-color: var(--md-callout-note);
+
+        margin: var(--md-flow-block) 0;
+        padding: var(--md-pad-block);
+        border: 1px solid color-mix(in oklab, var(--md-callout-color) 26%, transparent);
+        border-radius: var(--md-radius-block);
+        background:
+          linear-gradient(
+            180deg,
+            color-mix(in oklab, var(--md-callout-color) 7%, transparent),
+            transparent 62%
+          ),
+          var(--md-surface-callout);
+      }
+
+      .md-callout__title {
+        display: flex;
+        align-items: center;
+        gap: 0.5em;
+        margin-bottom: 0.35em;
+        color: var(--md-callout-color);
+        font-size: 0.875rem;
+        font-weight: var(--md-weight-label);
+        letter-spacing: 0.01em;
+      }
+
+      .md-callout__icon {
+        width: 1.05em;
+        height: 1.05em;
+        flex: none;
+        background: currentColor;
+        mask-position: center;
+        mask-repeat: no-repeat;
+        mask-size: contain;
+      }
+
+      .md-callout__body > :first-child {
+        margin-top: 0;
+      }
+
+      .md-callout__body > :last-child {
+        margin-bottom: 0;
+      }
+
+      .md-callout--note {
+        --md-callout-color: var(--md-callout-note);
+      }
+      .md-callout--note .md-callout__icon {
+        mask-image: var(--md-icon-note);
+      }
+      .md-callout--tip {
+        --md-callout-color: var(--md-callout-tip);
+      }
+      .md-callout--tip .md-callout__icon {
+        mask-image: var(--md-icon-tip);
+      }
+      .md-callout--warning {
+        --md-callout-color: var(--md-callout-warning);
+      }
+      .md-callout--warning .md-callout__icon {
+        mask-image: var(--md-icon-warning);
+      }
+      .md-callout--caution {
+        --md-callout-color: var(--md-callout-caution);
+      }
+      .md-callout--caution .md-callout__icon {
+        mask-image: var(--md-icon-caution);
+      }
+      .md-callout--important {
+        --md-callout-color: var(--md-callout-important);
+      }
+      .md-callout--important .md-callout__icon {
+        mask-image: var(--md-icon-important);
+      }
+
+      /* ── 行内代码 ───────────────────────────────────────────────────── */
+      .md :not(pre) > code {
+        margin: 0 0.04em;
+        padding: 0.12em 0.36em;
+        border-radius: var(--md-radius-inline);
+        color: var(--md-text-inline-code);
+        background: var(--md-surface-inline-code);
+        font-family: var(--md-font-code);
+        font-size: 0.9em;
+        font-variant-ligatures: none;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      /* ── 代码块 ─────────────────────────────────────────────────────── */
+      .md-code {
+        position: relative;
+        margin: var(--md-flow-block) 0;
+        overflow: hidden;
+        border-radius: var(--md-radius-code);
+        background: var(--md-surface-code);
+        box-shadow: inset 0 0 0 1px var(--md-line-code);
+      }
+
+      .md-code__head {
+        display: flex;
+        align-items: center;
+        gap: var(--md-space-3);
+        padding: 0.4rem 0.5rem 0.4rem 0.85rem;
+        border-bottom: 1px solid var(--md-line-code);
+        background: var(--md-surface-code-head);
+      }
+
+      .md-code__file {
+        min-width: 0;
+        overflow: hidden;
+        color: var(--md-text-muted);
+        font-family: var(--md-font-code);
+        font-size: 0.75rem;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .md-code__lang {
+        flex: none;
+        padding: 0.1rem 0.45rem;
+        border-radius: var(--md-radius-pill);
+        color: var(--md-text-subtle);
+        background: color-mix(in oklab, var(--text-primary) 7%, transparent);
+        font-family: var(--md-font-code);
+        font-size: 0.625rem;
+        font-weight: var(--md-weight-label);
+        letter-spacing: var(--md-tracking-caps);
+        text-transform: uppercase;
+      }
+
+      .md-code__spacer {
+        flex: 1;
+      }
+
+      .md-code__btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3em;
+        padding: 0.2em 0.5em;
+        border: 0;
+        border-radius: var(--md-radius-inline);
+        color: var(--md-text-subtle);
+        background: transparent;
+        font-family: var(--md-font);
+        font-size: 0.72rem;
+        white-space: nowrap;
+        cursor: pointer;
+        transition:
+          color var(--md-dur-hover) var(--md-ease),
+          background var(--md-dur-hover) var(--md-ease);
+      }
+
+      .md-code__btn:hover {
+        color: var(--md-text);
+        background: color-mix(in oklab, var(--text-primary) 7%, transparent);
+      }
+
+      /* 行式代码体：行号与文本同行，支撑 diff / 高亮行 / 终端提示符 */
+      .md-code__body {
+        overflow-x: auto;
+        scrollbar-color: var(--scrollbar-thumb) transparent;
+        scrollbar-width: thin;
+      }
+
+      .md-code__body::-webkit-scrollbar {
+        height: 8px;
+      }
+
+      .md-code__body::-webkit-scrollbar-thumb {
+        border: 2px solid transparent;
+        border-radius: 999px;
+        background: var(--scrollbar-thumb);
+        background-clip: padding-box;
+      }
+
+      .md-code__body::-webkit-scrollbar-thumb:hover {
+        background: var(--scrollbar-thumb-hover);
+        background-clip: padding-box;
+      }
+
+      .md-code__lines {
+        margin: 0;
+        padding: var(--md-space-4) 0;
+        list-style: none;
+        counter-reset: md-line;
+        font-family: var(--md-font-code);
+        font-size: var(--md-size-code);
+        line-height: var(--md-leading-code);
+      }
+
+      .md-code__line {
+        display: grid;
+        grid-template-columns: 3.2em minmax(0, 1fr);
+        column-gap: var(--md-space-3);
+        padding: 0 var(--md-space-4) 0 0;
+      }
+
+      .md-code__no {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        padding-right: var(--md-space-2);
+        color: var(--md-code-line-number);
+        background: var(--md-surface-code);
+        text-align: right;
+        user-select: none;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .md-code__no::after {
+        content: counter(md-line);
+        counter-increment: md-line;
+      }
+
+      .md-code__text {
+        white-space: pre;
+        tab-size: 2;
+      }
+
+      /* diff 与高亮行 */
+      .md-code__line--add {
+        background: var(--md-code-diff-add-bg);
+      }
+
+      .md-code__line--del {
+        background: var(--md-code-diff-del-bg);
+      }
+
+      .md-code__line--hl {
+        background: var(--md-code-line-hl-bg);
+        box-shadow: inset 2px 0 0 var(--md-text-accent);
+      }
+
+      .md-code__line--add .md-code__no {
+        background: color-mix(in oklab, var(--success) 12%, var(--md-surface-code));
+      }
+
+      .md-code__line--del .md-code__no {
+        background: color-mix(in oklab, var(--danger) 12%, var(--md-surface-code));
+      }
+
+      .md-code__sign {
+        color: var(--md-text-subtle);
+        user-select: none;
+      }
+
+      .md-code__line--add .md-code__sign {
+        color: var(--success);
+      }
+
+      .md-code__line--del .md-code__sign {
+        color: var(--danger);
+      }
+
+      /* 终端变体：提示符属于正文列，行号让位 */
+      .md-code--terminal .md-code__line {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .md-code--terminal .md-code__no {
+        display: none;
+      }
+
+      .md-code--terminal .md-code__line--cmd .md-code__text::before {
+        margin-right: 0.5em;
+        color: var(--md-text-accent);
+        content: '$';
+      }
+
+      /* 无行号变体 */
+      .md-code--plain .md-code__line {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .md-code--plain .md-code__no {
+        display: none;
+      }
+
+      /* 开关：自动换行 / 折叠（纯 CSS，靠 :has() 读取 checkbox 状态） */
+      .md-code__toggle {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .md-code:has(> .md-code__toggle--wrap:checked) .md-code__text {
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+
+      .md-code:has(> .md-code__toggle--wrap:checked) .md-code__btn--wrap {
+        color: var(--md-text-accent);
+        background: color-mix(in oklab, var(--accent-fill) 13%, transparent);
+      }
+
+      .md-code:has(> .md-code__toggle--fold:not(:checked)) .md-code__body {
+        display: none;
+      }
+
+      .md-code:has(> .md-code__toggle--fold:checked) .md-code__btn--expand {
+        display: none;
+      }
+
+      .md-code:not(:has(> .md-code__toggle--fold:checked)) .md-code__btn--collapse {
+        display: none;
+      }
+
+      .md-code .tok-kw {
+        color: var(--md-syntax-keyword);
+      }
+      .md-code .tok-str {
+        color: var(--md-syntax-string);
+      }
+      .md-code .tok-num {
+        color: var(--md-syntax-number);
+      }
+      .md-code .tok-com {
+        color: var(--md-syntax-comment);
+        font-style: italic;
+      }
+      .md-code .tok-fn {
+        color: var(--md-syntax-function);
+      }
+      .md-code .tok-tag {
+        color: var(--md-syntax-tag);
+      }
+      .md-code .tok-attr {
+        color: var(--md-syntax-attribute);
+      }
+      .md-code .tok-var {
+        color: var(--md-syntax-variable);
+      }
+      .md-code .tok-op {
+        color: var(--md-syntax-operator);
+      }
+      .md-code .tok-const {
+        color: var(--md-syntax-constant);
+      }
+      .md-code .tok-punct {
+        color: var(--md-syntax-punctuation);
+      }
+
+      /* ── 表格 ───────────────────────────────────────────────────────── */
+      .md-table-wrap {
+        position: relative;
+        margin: var(--md-flow-block) 0;
+        overflow-x: auto;
+        border-radius: var(--md-radius-block);
+        background: var(--md-surface);
+        box-shadow: inset 0 0 0 1px var(--md-line-table);
+        scrollbar-color: var(--scrollbar-thumb) transparent;
+        scrollbar-width: thin;
+      }
+
+      /* 长表格：容器内垂直滚动，表头吸顶 */
+      .md-table-wrap--tall {
+        max-height: 26rem;
+        overflow: auto;
+      }
+
+      .md-table-wrap::-webkit-scrollbar {
+        height: 8px;
+        width: 8px;
+      }
+
+      .md-table-wrap::-webkit-scrollbar-thumb {
+        border: 2px solid transparent;
+        border-radius: 999px;
+        background: var(--scrollbar-thumb);
+        background-clip: padding-box;
+      }
+
+      .md-table-wrap::-webkit-scrollbar-thumb:hover {
+        background: var(--scrollbar-thumb-hover);
+        background-clip: padding-box;
+      }
+
+      .md-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        font-size: 0.9375em;
+        line-height: 1.55;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .md-table th,
+      .md-table td {
+        padding: 0.58em 0.8em;
+        border-bottom: 0;
+        border-right: 0;
+        text-align: left;
+        vertical-align: top;
+      }
+
+      .md-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        color: var(--md-text);
+        background: var(--md-surface-table-head);
+        font-weight: var(--md-weight-label);
+        box-shadow: inset 0 -1px 0 var(--md-line-table);
+      }
+
+      .md-table tbody tr {
+        transition: background var(--md-dur-hover) var(--md-ease);
+      }
+
+      /* 悬停反馈必须压过斑马纹：奇数行靠顺序，偶数行靠更高的特指度。 */
+      .md-table tbody tr:hover,
+      .md-table--zebra tbody tr:nth-child(even):hover {
+        background: var(--md-table-row-hover);
+      }
+
+      .md-table--zebra tbody tr:nth-child(even) {
+        background: var(--md-table-zebra);
+      }
+
+      .md-table tbody tr + tr > * {
+        box-shadow: inset 0 1px 0 var(--md-line-table);
+      }
+
+      .md-table tbody tr:last-child > * {
+        box-shadow: none;
+      }
+
+      /* 首列作键列 */
+      .md-table--key td:first-child {
+        color: var(--md-text);
+        font-weight: var(--md-weight-label);
+      }
+
+      .md-table :is(th, td)[align='center'] {
+        text-align: center;
+      }
+
+      .md-table :is(th, td)[align='right'] {
+        text-align: right;
+      }
+
+      .md-nowrap {
+        white-space: nowrap;
+      }
+
+      /* 单元格内的行内元素收紧一档 */
+      .md-table :is(td, th) > code {
+        padding: 0.08em 0.3em;
+        font-size: 0.86em;
+      }
+
+      .md-table :is(td, th) > mark {
+        padding: 0.02em 0.2em;
+      }
+
+      .md-table caption {
+        padding: 0 0 0.6em;
+        color: var(--md-text-subtle);
+        font-size: var(--md-size-caption);
+        text-align: left;
+      }
+
+      .md-table--caption-bottom caption {
+        padding: 0.6em 0 0;
+        caption-side: bottom;
+      }
+
+      /* ── 源码 ↔ 渲染 对照 ───────────────────────────────────────────── */
+      .md-pair {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: var(--md-space-5);
+        margin: var(--md-flow-block) 0;
+      }
+
+      .md-pair__panel {
+        min-width: 0;
+        margin: 0;
+      }
+
+      .md-pair__label {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4em;
+        margin-bottom: 0.45rem;
+        color: var(--md-text-subtle);
+        font-size: 0.6875rem;
+        font-weight: var(--md-weight-label);
+        letter-spacing: var(--md-tracking-caps);
+        text-transform: uppercase;
+      }
+
+      .md-source {
+        margin: 0;
+        padding: var(--md-space-4) var(--md-space-5);
+        overflow-x: auto;
+        border-radius: var(--md-radius-block);
+        color: var(--md-source-text);
+        background: var(--md-surface-source);
+        box-shadow: inset 0 0 0 1px var(--md-line);
+        font-family: var(--md-font-code);
+        font-size: 0.8125rem;
+        line-height: 1.7;
+        overflow-wrap: anywhere;
+        tab-size: 2;
+        white-space: pre-wrap;
+      }
+
+      .md-source em {
+        color: var(--md-source-marker);
+        font-style: normal;
+      }
+
+      .md-pair__out {
+        min-width: 0;
+        padding: var(--md-space-4) var(--md-space-5);
+        border-radius: var(--md-radius-block);
+        background: var(--md-surface);
+        box-shadow: inset 0 0 0 1px var(--md-line);
+      }
+
+      .md-pair__out > :first-child {
+        margin-top: 0;
+      }
+
+      .md-pair__out > :last-child {
+        margin-bottom: 0;
+      }
+
+      @media (max-width: 900px) {
+        .md-pair {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      /* ── 图片与图示 ─────────────────────────────────────────────────── */
+      .md img {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        border-radius: var(--md-radius-block);
+      }
+
+      .md figure {
+        margin: var(--md-flow-block) 0;
+      }
+
+      .md figure img {
+        box-shadow: inset 0 0 0 1px var(--md-line);
+      }
+
+      .md figcaption {
+        margin-top: 0.55em;
+        color: var(--md-text-subtle);
+        font-size: var(--md-size-caption);
+        line-height: 1.5;
+        text-align: center;
+      }
+
+      .md-diagram {
+        margin: var(--md-flow-block) 0;
+        padding: var(--md-space-5);
+        border-radius: var(--md-radius-block);
+        background: var(--md-surface-sunken);
+        box-shadow: inset 0 0 0 1px var(--md-line);
+      }
+
+      .md-diagram svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+
+      /* ── 折叠 ───────────────────────────────────────────────────────── */
+      .md-details {
+        margin: var(--md-flow-block) 0;
+        overflow: hidden;
+        border-radius: var(--md-radius-block);
+        background: var(--md-surface-raised);
+        box-shadow: inset 0 0 0 1px var(--md-line);
+      }
+
+      .md-details > summary {
+        display: flex;
+        align-items: center;
+        gap: 0.5em;
+        min-height: 40px;
+        padding: 0 0.9rem;
+        cursor: pointer;
+        list-style: none;
+        font-weight: var(--md-weight-label);
+      }
+
+      .md-details > summary::-webkit-details-marker {
+        display: none;
+      }
+
+      .md-details > summary::before {
+        width: 0.85em;
+        height: 0.85em;
+        flex: none;
+        background: currentColor;
+        content: '';
+        mask-image: var(--md-icon-chevron);
+        mask-position: center;
+        mask-repeat: no-repeat;
+        mask-size: contain;
+        opacity: 0.65;
+        transition: transform var(--md-dur-hover) var(--md-ease);
+      }
+
+      .md-details[open] > summary::before {
+        transform: rotate(90deg);
+      }
+
+      .md-details__body {
+        padding: 0.2rem 0.9rem 0.9rem;
+      }
+
+      .md-details__body > :first-child {
+        margin-top: 0;
+      }
+
+      /* ── 定义列表 ───────────────────────────────────────────────────── */
+      .md dl {
+        display: grid;
+        grid-template-columns: minmax(120px, max-content) minmax(0, 1fr);
+        margin: var(--md-flow-block) 0;
+        overflow: hidden;
+        border-radius: var(--md-radius-block);
+        background: var(--md-surface-raised);
+        box-shadow: inset 0 0 0 1px var(--md-line);
+      }
+
+      .md dt,
+      .md dd {
+        margin: 0;
+        padding: 0.62em 0.85em;
+      }
+
+      .md dt {
+        overflow: hidden;
+        color: var(--md-text-muted);
+        background: var(--md-surface-table-head);
+        font-weight: var(--md-weight-label);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .md dd {
+        overflow-wrap: anywhere;
+      }
+
+      .md dt + dd {
+        box-shadow: inset 0 1px 0 var(--md-line);
+      }
+
+      /* ── 行内标记 ───────────────────────────────────────────────────── */
+      .md strong {
+        font-weight: var(--md-weight-strong);
+      }
+
+      .md em {
+        font-style: italic;
+      }
+
+      .md s,
+      .md del {
+        text-decoration: line-through;
+        text-decoration-color: color-mix(in srgb, currentColor, transparent 32%);
+      }
+
+      .md ins {
+        padding: 0 0.12em;
+        border-radius: var(--md-radius-inline);
+        background: var(--md-ins-bg);
+        text-decoration: none;
+      }
+
+      .md u {
+        text-decoration: underline;
+        text-decoration-color: var(--md-underline);
+        text-decoration-thickness: 2px;
+        text-underline-offset: 0.16em;
+      }
+
+      .md mark {
+        padding: 0.06em 0.28em;
+        border-radius: var(--md-radius-inline);
+        color: var(--md-text);
+        background: linear-gradient(180deg, transparent 22%, var(--md-mark-bg) 22%);
+      }
+
+      .md kbd {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 1.9em;
+        padding: 0.14em 0.5em;
+        border: 1px solid var(--md-kbd-line);
+        border-bottom-width: 2px;
+        border-radius: var(--md-radius-inline);
+        color: var(--md-text);
+        background: var(--md-kbd-bg);
+        box-shadow: inset 0 -1px 0 var(--md-kbd-shadow);
+        font-family: var(--md-font-code);
+        font-size: 0.78em;
+        font-weight: var(--md-weight-label);
+        line-height: 1.35;
+        vertical-align: 0.08em;
+      }
+
+      .md abbr[title] {
+        cursor: help;
+        text-decoration: underline dotted var(--md-text-subtle);
+        text-underline-offset: 0.16em;
+      }
+
+      .md sup,
+      .md sub {
+        font-size: 75%;
+        line-height: 0;
+        vertical-align: baseline;
+      }
+
+      .md sup {
+        top: -0.5em;
+      }
+
+      .md sub {
+        bottom: -0.25em;
+      }
+
+      .md samp,
+      .md tt {
+        padding: 0.08em 0.28em;
+        border-radius: var(--md-radius-inline);
+        background: var(--md-surface-inline-code);
+        font-family: var(--md-font-code);
+        font-size: 0.9em;
+      }
+
+      .md var {
+        padding: 0.08em 0.28em;
+        border-radius: var(--md-radius-inline);
+        background: var(--md-surface-inline-code);
+        font-family: var(--md-font-code);
+        font-size: 0.9em;
+        font-style: italic;
+      }
+
+      /* ── 链接 ───────────────────────────────────────────────────────── */
+      .md a {
+        color: var(--md-text-accent);
+        text-decoration: none;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.18em;
+        cursor: pointer;
+      }
+
+      .md a:hover {
+        text-decoration: underline;
+      }
+
+      .md a[href$='.md'],
+      .md a[href*='.md#'] {
+        text-decoration-style: dotted;
+      }
+
+      /* ── 脚注 ───────────────────────────────────────────────────────── */
+      .md .footnote-ref {
+        padding: 0 0.15em;
+        color: var(--md-text-accent);
+        font-size: 0.74em;
+        font-weight: var(--md-weight-strong);
+        line-height: 0;
+        text-decoration: none;
+        vertical-align: super;
+      }
+
+      .md .footnotes {
+        margin-top: 2.2em;
+        padding-top: 0.9em;
+        border-top: 1px solid var(--md-line);
+        color: var(--md-text-muted);
+        font-size: 0.9em;
+      }
+
+      .md .footnotes h4 {
+        margin: 0 0 0.6em;
+        color: var(--md-text);
+        font-size: 0.86em;
+        font-weight: var(--md-weight-strong);
+      }
+
+      .md .footnotes ol {
+        margin: 0;
+        padding-left: 1.2em;
+      }
+
+      .md .footnotes li {
+        margin: 0.3em 0;
+      }
+
+      .md .footnotes li p {
+        display: inline;
+        margin: 0;
+      }
+
+      /* ── 公式 ───────────────────────────────────────────────────────── */
+      .md-math {
+        font-family: var(--md-font-math);
+        font-style: italic;
+      }
+
+      .md-math__block {
+        margin: var(--md-flow-block) 0;
+        padding: var(--md-space-5);
+        overflow-x: auto;
+        border-radius: var(--md-radius-block);
+        background: var(--md-surface-sunken);
+        box-shadow: inset 0 0 0 1px var(--md-line);
+        font-size: 1.08em;
+        text-align: center;
+      }
+
+      .md-frac {
+        display: inline-flex;
+        flex-direction: column;
+        vertical-align: -0.45em;
+        text-align: center;
+        font-style: italic;
+      }
+
+      .md-frac > span:first-child {
+        padding: 0 0.35em;
+        border-bottom: 1px solid currentColor;
+      }
+
+      .md-frac > span:last-child {
+        padding: 0 0.35em;
+      }
+
+      /* ── 扩展块（可选）──────────────────────────────────────────────── */
+      .md-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3em;
+        padding: 0.12em 0.55em;
+        border-radius: var(--md-radius-pill);
+        color: var(--md-text-muted);
+        background: var(--md-surface-inline-code);
+        font-size: var(--md-size-caption);
+        font-weight: var(--md-weight-label);
+        vertical-align: 0.12em;
+      }
+
+      .md-badge--accent {
+        color: var(--md-text-accent);
+        background: color-mix(in oklab, var(--accent-fill) 12%, transparent);
+      }
+
+      .md-badge--success {
+        color: var(--success);
+        background: color-mix(in oklab, var(--success) 14%, transparent);
+      }
+
+      .md-badge--warning {
+        color: var(--warning);
+        background: color-mix(in oklab, var(--warning) 16%, transparent);
+      }
+
+      .md-badge--danger {
+        color: var(--danger);
+        background: color-mix(in oklab, var(--danger) 14%, transparent);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .md *,
+        .md *::before,
+        .md *::after {
+          transition-duration: 1ms !important;
+          animation-duration: 1ms !important;
+        }
+      }
+    </style>
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         DEMO — 预览页外壳（不属于渲染层，集成时不需要）
+         ═══════════════════════════════════════════════════════════════════ -->
+    <style id="demo-chrome">
+      :root {
+        --ease-out-quart: cubic-bezier(0.215, 0.61, 0.355, 1);
+        --md-icon-note: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Cpath fill-rule='evenodd' d='M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 4.4a1.35 1.35 0 1 1 0 2.7 1.35 1.35 0 0 1 0-2.7ZM10.6 11h2.8v5.9h-2.8V11Zm0 7.3h2.8v2.3h-2.8v-2.3Z'/%3E%3C/svg%3E");
+        --md-icon-tip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Cpath d='M12 2.4l2.5 5.8 6.3.5-4.8 4.1 1.5 6.1L12 15.8 6.5 18.9 8 12.8 3.2 8.7l6.3-.5L12 2.4Z'/%3E%3C/svg%3E");
+        --md-icon-warning: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Cpath fill-rule='evenodd' d='M12 2.6 22.6 20.4H1.4L12 2.6Zm-1.35 6.7v5.3h2.7V9.3h-2.7Zm0 6.6v2.3h2.7v-2.3h-2.7Z'/%3E%3C/svg%3E");
+        --md-icon-caution: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Cpath fill-rule='evenodd' d='M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-1.5 4.6L14 11.1l2.6-2.6 1.4 1.4-2.6 2.6 2.6 2.6-1.4 1.4-2.6-2.6-2.6 2.6-1.4-1.4 2.6-2.6-2.6-2.6 1.4-1.4Z'/%3E%3C/svg%3E");
+        --md-icon-important: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Cpath fill-rule='evenodd' d='M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-1.35 5.9h2.7v7.2h-2.7V7.9Zm0 8.5h2.7v2.3h-2.7v-2.3Z'/%3E%3C/svg%3E");
+        --md-icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Cpath d='m8.6 5.4 8 6.6-8 6.6V5.4Z'/%3E%3C/svg%3E");
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--surface-canvas);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      /* ── 顶栏 ───────────────────────────────────────────────────────── */
+      .bar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        padding: 8px 20px;
+        min-height: 52px;
+        border-bottom: 1px solid var(--hairline);
+        background: color-mix(in oklab, var(--surface-canvas) 86%, transparent);
+        backdrop-filter: blur(12px);
+      }
+
+      .bar__title {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        font-size: 13px;
+        font-weight: var(--w-label);
+        white-space: nowrap;
+      }
+
+      .bar__title span {
+        color: var(--text-tertiary);
+        font-weight: var(--w-body);
+      }
+
+      .bar__spacer {
+        flex: 1;
+      }
+
+      .seg {
+        display: inline-flex;
+        padding: 2px;
+        border-radius: 8px;
+        background: color-mix(in oklab, var(--text-primary) 5%, transparent);
+      }
+
+      .seg button {
+        padding: 4px 10px;
+        border: 0;
+        border-radius: 6px;
+        color: var(--text-secondary);
+        background: transparent;
+        font-family: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        transition:
+          color 140ms var(--ease-out-quart),
+          background 140ms var(--ease-out-quart);
+      }
+
+      .seg button[aria-pressed='true'] {
+        color: var(--text-primary);
+        background: var(--surface-raised);
+        box-shadow: inset 0 0 0 1px var(--hairline);
+      }
+
+      .btn {
+        padding: 5px 11px;
+        border: 0;
+        border-radius: 6px;
+        color: var(--text-secondary);
+        background: color-mix(in oklab, var(--text-primary) 5%, transparent);
+        font-family: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        transition:
+          color 140ms var(--ease-out-quart),
+          background 140ms var(--ease-out-quart);
+      }
+
+      .btn:hover {
+        color: var(--text-primary);
+        background: color-mix(in oklab, var(--text-primary) 9%, transparent);
+      }
+
+      .btn[data-state='done'] {
+        color: var(--success);
+      }
+
+      .btn[data-state='error'] {
+        color: var(--danger);
+      }
+
+      /* ── 画布 ───────────────────────────────────────────────────────── */
+      .stage {
+        padding: 40px 24px 96px;
+      }
+
+      .paper {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 48px 56px 64px;
+        border-radius: 14px;
+        background: var(--surface-base);
+        box-shadow:
+          inset 0 0 0 1px var(--hairline),
+          0 18px 44px -28px rgba(15, 14, 12, 0.35);
+      }
+
+      .paper__meta {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 28px;
+      }
+
+      .hint {
+        max-width: 760px;
+        margin: 0 auto 24px;
+        color: var(--text-tertiary);
+        font-size: 12.5px;
+        line-height: 1.7;
+      }
+
+      .hint code {
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: color-mix(in oklab, var(--text-primary) 6%, transparent);
+        font-family: var(--font-mono);
+        font-size: 0.92em;
+      }
+
+      /* ── 令牌抽屉 ───────────────────────────────────────────────────── */
+      .drawer {
+        position: fixed;
+        top: 0;
+        right: 0;
+        z-index: 30;
+        display: flex;
+        flex-direction: column;
+        width: 400px;
+        max-width: 92vw;
+        height: 100vh;
+        border-left: 1px solid var(--hairline);
+        background: var(--surface-overlay);
+        box-shadow: -20px 0 48px -30px rgba(15, 14, 12, 0.45);
+        transform: translateX(100%);
+        transition: transform 320ms var(--ease-out-quart);
+      }
+
+      .drawer[data-open='true'] {
+        transform: translateX(0);
+      }
+
+      .drawer__head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--hairline);
+        font-size: 13px;
+        font-weight: var(--w-label);
+      }
+
+      .drawer__body {
+        flex: 1;
+        padding: 8px 16px 32px;
+        overflow-y: auto;
+      }
+
+      .tok-group {
+        margin-top: 18px;
+      }
+
+      .tok-group__title {
+        margin: 0 0 6px;
+        color: var(--text-tertiary);
+        font-size: 11px;
+        font-weight: var(--w-label);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+
+      .tok {
+        display: grid;
+        grid-template-columns: 18px 1fr;
+        gap: 8px;
+        align-items: start;
+        padding: 5px 0;
+        border-bottom: 1px solid color-mix(in oklab, var(--text-primary) 5%, transparent);
+      }
+
+      .tok__swatch {
+        width: 16px;
+        height: 16px;
+        margin-top: 2px;
+        border-radius: 4px;
+        background-image:
+          linear-gradient(45deg, #d9d9d9 25%, transparent 25%),
+          linear-gradient(-45deg, #d9d9d9 25%, transparent 25%),
+          linear-gradient(45deg, transparent 75%, #d9d9d9 75%),
+          linear-gradient(-45deg, transparent 75%, #d9d9d9 75%);
+        background-size: 8px 8px;
+        background-position:
+          0 0,
+          0 4px,
+          4px -4px,
+          -4px 0;
+      }
+
+      .tok__swatch i {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border-radius: 4px;
+        box-shadow: inset 0 0 0 1px var(--hairline);
+      }
+
+      .tok__name {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        color: var(--text-primary);
+        word-break: break-all;
+      }
+
+      .tok__value {
+        margin-top: 2px;
+        color: var(--text-tertiary);
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        line-height: 1.5;
+        word-break: break-all;
+      }
+
+      .scrim {
+        position: fixed;
+        inset: 0;
+        z-index: 25;
+        background: rgba(15, 14, 12, 0.28);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 320ms var(--ease-out-quart);
+      }
+
+      .scrim[data-open='true'] {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      @media (max-width: 760px) {
+        .paper {
+          padding: 32px 22px 44px;
+        }
+
+        .bar {
+          gap: 6px 10px;
+          padding: 8px 12px;
+        }
+
+        .bar__title {
+          font-size: 12px;
+        }
+
+        .bar__title span {
+          display: none;
+        }
+
+        .seg button {
+          padding: 4px 7px;
+          font-size: 11.5px;
+        }
+
+        .btn {
+          padding: 5px 9px;
+          font-size: 11.5px;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <header class="bar">
+      <div class="bar__title">
+        Markdown 渲染设计令牌 <span>v1 · 待评审</span>
+      </div>
+      <div class="bar__spacer"></div>
+      <div class="seg" role="group" aria-label="配色模式">
+        <button type="button" data-mode="light" aria-pressed="true">浅色</button>
+        <button type="button" data-mode="dark" aria-pressed="false">深色</button>
+        <button type="button" data-mode="system" aria-pressed="false">跟随系统</button>
+      </div>
+      <button class="btn" type="button" id="copyTokens">复制令牌</button>
+      <button class="btn" type="button" id="copyComponents">复制组件样式</button>
+      <button class="btn" type="button" id="toggleDrawer">令牌表</button>
+    </header>
+
+    <div class="stage">
+      <p class="hint">
+        左侧为渲染层语义令牌 <code>--md-*</code>，右侧抽屉列出全部令牌与解析值；切换深色可验证暗色补偿（字重 −40、代码底色与语法色独立）。样张覆盖标题层级、行内标记、列表、引用、提示块、<strong>增强代码块</strong>（文件名 / 行号 / diff / 高亮行 / 终端 / 折叠 / 自动换行）、<strong>增强表格</strong>（吸顶表头 / 斑马纹 / 键列 / 行悬停）、<strong>特殊格式源码对照</strong>与格式支持矩阵。
+      </p>
+
+      <article class="paper">
+        <div class="paper__meta">
+          <span class="md-badge md-badge--accent">v1 draft</span>
+          <span class="md-badge">Quiet Desk</span>
+          <span class="md-badge md-badge--success">AA 对比度</span>
+          <span class="md-badge md-badge--warning">待评审</span>
+        </div>
+
+        <div class="md">
+          <h1 id="top">
+            Markdown 渲染设计令牌
+            <a class="md-anchor" href="#top" aria-label="标题锚点">#</a>
+          </h1>
+
+          <p>
+            这套令牌定义了 Velox 实时预览的<b>全部排印决策</b>：纸面、墨色、层级、节奏、代码与图表。
+            组件样式里不再出现任何字面色值——换主题、换字号、换品牌色，都只改令牌。
+            <mark>标记</mark>、<ins>新增</ins>、<del>删除</del>、<u>下划线</u>、<em>斜体</em>、<strong>粗体</strong>、
+            <code>inline_code()</code>、<kbd>Ctrl</kbd> + <kbd>K</kbd>、<var>velocity</var>、<samp>output</samp>、
+            <abbr title="Application Programming Interface">API</abbr>、H<sub>2</sub>O、E<sup>2</sup>、
+            <a href="https://velox.app">外部链接</a> 与 <a href="./design.md">内部文档</a> 共享同一套行内规则。
+          </p>
+
+          <h2 id="hierarchy">
+            一、层级与节奏
+            <a class="md-anchor" href="#hierarchy" aria-label="标题锚点">#</a>
+          </h2>
+
+          <h3 id="h3">三级标题 H3</h3>
+          <p>标题使用固定模数比（≈1.25），不随窗口宽度插值；正文测量宽度锁定在 <code>68ch</code>。</p>
+
+          <h4 id="h4">四级标题 H4</h4>
+          <p>正文采用 <code>text-wrap: pretty</code> 避免孤字，标题采用 <code>text-wrap: balance</code> 保持均衡。</p>
+
+          <h5 id="h5">五级标题 H5</h5>
+          <p>H5 仍与正文同号，仅靠字重与留白区分。</p>
+
+          <h6 id="h6">六级标题 H6</h6>
+          <p>H6 使用字距放大与次级墨色，作为分组标签而非标题。</p>
+
+          <h2 id="lists">
+            二、列表
+            <a class="md-anchor" href="#lists" aria-label="标题锚点">#</a>
+          </h2>
+
+          <ul>
+            <li>无序列表，标记使用强调色</li>
+            <li>
+              嵌套层级
+              <ul>
+                <li>二级：圆点</li>
+                <li>
+                  三级：方点
+                  <ul>
+                    <li>四级内容</li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+          </ul>
+
+          <ol>
+            <li>有序列表</li>
+            <li>
+              嵌套有序列表
+              <ol>
+                <li>字母序</li>
+                <li>
+                  罗马序
+                  <ol>
+                    <li>最深一层</li>
+                  </ol>
+                </li>
+              </ol>
+            </li>
+          </ol>
+
+          <ul class="contains-task-list">
+            <li class="task-list-item"><input type="checkbox" checked disabled /> 已完成的任务</li>
+            <li class="task-list-item"><input type="checkbox" disabled /> 待办的任务</li>
+            <li class="task-list-item"><input type="checkbox" disabled /> 带子项的任务</li>
+          </ul>
+
+          <h2 id="quote">
+            三、引用
+            <a class="md-anchor" href="#quote" aria-label="标题锚点">#</a>
+          </h2>
+
+          <blockquote>
+            <p>
+              排印的本质是让内容隐形。层级靠明度台阶而不是描边，间距靠节奏而不是分割线。
+            </p>
+            <footer>DESIGN.md · Velox v2</footer>
+          </blockquote>
+
+          <blockquote>
+            <p>引用可以嵌套，但嵌套引用退回透明底，只保留左边线：</p>
+            <blockquote>
+              <p>第二层引用，用于旁证。</p>
+            </blockquote>
+          </blockquote>
+
+          <h2 id="callout">
+            四、提示块
+            <a class="md-anchor" href="#callout" aria-label="标题锚点">#</a>
+          </h2>
+
+          <p>
+            五种提示块对应 GitHub 的 <code>[!NOTE]</code> / <code>[!TIP]</code> /
+            <code>[!IMPORTANT]</code> / <code>[!WARNING]</code> / <code>[!CAUTION]</code>，
+            语法对照见第七节。
+          </p>
+
+          <div class="md-callout md-callout--note">
+            <div class="md-callout__title">
+              <span class="md-callout__icon"></span> 说明
+            </div>
+            <div class="md-callout__body">
+              <p>中性提示，用于补充上下文与操作指引，不打断阅读节奏。</p>
+            </div>
+          </div>
+
+          <div class="md-callout md-callout--tip">
+            <div class="md-callout__title">
+              <span class="md-callout__icon"></span> 提示
+            </div>
+            <div class="md-callout__body">
+              <p>可执行的小技巧，通常一句话就能说清。</p>
+            </div>
+          </div>
+
+          <div class="md-callout md-callout--warning">
+            <div class="md-callout__title">
+              <span class="md-callout__icon"></span> 注意
+            </div>
+            <div class="md-callout__body">
+              <p>可能被忽略、但会导致结果错误的信息。</p>
+            </div>
+          </div>
+
+          <div class="md-callout md-callout--caution">
+            <div class="md-callout__title">
+              <span class="md-callout__icon"></span> 警告
+            </div>
+            <div class="md-callout__body">
+              <p>会造成不可逆后果的操作前必读。</p>
+            </div>
+          </div>
+
+          <div class="md-callout md-callout--important">
+            <div class="md-callout__title">
+              <span class="md-callout__icon"></span> 重要
+            </div>
+            <div class="md-callout__body">
+              <p>核心结论，建议在阅读时停下来。</p>
+            </div>
+          </div>
+
+          <h2 id="code">
+            五、代码块
+            <a class="md-anchor" href="#code" aria-label="标题锚点">#</a>
+          </h2>
+
+          <p>
+            行内代码 <code>npm run lint:design</code> 使用单层浅底，不加描边。代码块改为
+            <strong>行式结构</strong>——行号与文本同行，于是 diff、高亮行、终端提示符、折叠、
+            自动换行都能落在同一套 DOM 上，不需要为每种代码块再写一套壳。
+          </p>
+
+          <div class="md-code">
+            <div class="md-code__head">
+              <span class="md-code__file">src/renderer/src/modules/editor/markdown/pipeline.ts</span>
+              <span class="md-code__lang">typescript</span>
+              <span class="md-code__spacer"></span>
+              <button class="md-code__btn" type="button">复制</button>
+            </div>
+            <div class="md-code__body">
+              <ol class="md-code__lines">
+                <li class="md-code__line"><span class="md-code__no"></span><span class="md-code__text"><span class="tok-kw">export const</span> <span class="tok-fn">useMarkdownTokens</span> <span class="tok-op">=</span> <span class="tok-punct">()</span> <span class="tok-op">=></span> <span class="tok-punct">{</span></span></li>
+                <li class="md-code__line"><span class="md-code__no"></span><span class="md-code__text">  <span class="tok-kw">const</span> <span class="tok-var">mode</span> <span class="tok-op">=</span> <span class="tok-attr">usePref</span><span class="tok-punct">(</span><span class="tok-str">'colorMode'</span><span class="tok-punct">)</span></span></li>
+                <li class="md-code__line md-code__line--hl"><span class="md-code__no"></span><span class="md-code__text">  <span class="tok-kw">const</span> <span class="tok-var">tokens</span> <span class="tok-op">=</span> <span class="tok-fn">readTokens</span><span class="tok-punct">(</span><span class="tok-str">'--md-*'</span><span class="tok-punct">)</span> <span class="tok-com">// 只读令牌层</span></span></li>
+                <li class="md-code__line"><span class="md-code__no"></span><span class="md-code__text">  <span class="tok-kw">return</span> <span class="tok-punct">{</span> <span class="tok-var">mode</span><span class="tok-punct">,</span> <span class="tok-var">tokens</span><span class="tok-punct">,</span> <span class="tok-var">dark</span><span class="tok-punct">:</span> <span class="tok-const">true</span> <span class="tok-com">// 暗色补偿：字重 −40</span></span></li>
+                <li class="md-code__line"><span class="md-code__no"></span><span class="md-code__text"><span class="tok-punct">}</span></span></li>
+              </ol>
+            </div>
+          </div>
+
+          <p>
+            <strong>diff</strong> 与 <strong>高亮行</strong>：新增/删除用成功/危险色的低透明底，行首
+            <code>+</code> / <code>-</code> 符号不参与选区；高亮行用左侧强调色竖条。
+          </p>
+
+          <div class="md-code">
+            <div class="md-code__head">
+              <span class="md-code__file">src/renderer/src/styles/tokens.css</span>
+              <span class="md-code__lang">diff</span>
+              <span class="md-code__spacer"></span>
+              <button class="md-code__btn" type="button">复制</button>
+            </div>
+            <div class="md-code__body">
+              <ol class="md-code__lines">
+                <li class="md-code__line"><span class="md-code__no"></span><span class="md-code__text"><span class="tok-com">@@ -18,7 +18,9 @@</span></span></li>
+                <li class="md-code__line md-code__line--del"><span class="md-code__no"></span><span class="md-code__text"><span class="md-code__sign">-</span> <span class="tok-attr">--md-flow-body</span><span class="tok-punct">:</span> <span class="tok-const">0.9em</span><span class="tok-punct">;</span></span></li>
+                <li class="md-code__line md-code__line--add"><span class="md-code__no"></span><span class="md-code__text"><span class="md-code__sign">+</span> <span class="tok-attr">--md-flow-body</span><span class="tok-punct">:</span> <span class="tok-const">0.78em</span><span class="tok-punct">;</span></span></li>
+                <li class="md-code__line md-code__line--hl"><span class="md-code__no"></span><span class="md-code__text">  <span class="tok-attr">--md-flow-block</span><span class="tok-punct">:</span> <span class="tok-const">1.2em</span><span class="tok-punct">;</span></span></li>
+              </ol>
+            </div>
+          </div>
+
+          <p>
+            <strong>终端会话</strong>变体：提示符走强调色；<strong>折叠</strong>与
+            <strong>自动换行</strong>是代码块头部的两个开关（纯 CSS 状态，可直接落成组件状态）。
+          </p>
+
+          <div class="md-code md-code--terminal">
+            <div class="md-code__head">
+              <span class="md-code__file">Terminal</span>
+              <span class="md-code__lang">shell</span>
+              <span class="md-code__spacer"></span>
+              <button class="md-code__btn" type="button">复制</button>
+            </div>
+            <div class="md-code__body">
+              <ol class="md-code__lines">
+                <li class="md-code__line md-code__line--cmd"><span class="md-code__no"></span><span class="md-code__text">npm run lint:design</span></li>
+                <li class="md-code__line"><span class="md-code__no"></span><span class="md-code__text"><span class="tok-com">✓ design guard 通过（12 个样式表，48 个源文件）</span></span></li>
+              </ol>
+            </div>
+          </div>
+
+          <div class="md-code">
+            <div class="md-code__head">
+              <span class="md-code__file">scripts/visual-regression.mjs</span>
+              <span class="md-code__lang">javascript</span>
+              <span class="md-code__spacer"></span>
+              <label class="md-code__btn md-code__btn--wrap" for="code-wrap-1">自动换行</label>
+              <label class="md-code__btn md-code__btn--expand" for="code-fold-1">展开</label>
+              <label class="md-code__btn md-code__btn--collapse" for="code-fold-1">收起</label>
+              <button class="md-code__btn" type="button">复制</button>
+            </div>
+            <input class="md-code__toggle md-code__toggle--wrap" type="checkbox" id="code-wrap-1" />
+            <input class="md-code__toggle md-code__toggle--fold" type="checkbox" id="code-fold-1" checked />
+            <div class="md-code__body">
+              <ol class="md-code__lines">
+                <li class="md-code__line"><span class="md-code__no"></span><span class="md-code__text"><span class="tok-kw">const</span> <span class="tok-var">shots</span> <span class="tok-op">=</span> <span class="tok-kw">await</span> <span class="tok-fn">capture</span><span class="tok-punct">({</span> <span class="tok-attr">viewport</span><span class="tok-punct">:</span> <span class="tok-str">'1280x720'</span><span class="tok-punct">,</span> <span class="tok-attr">theme</span><span class="tok-punct">:</span> <span class="tok-str">'dark'</span> <span class="tok-punct">})</span></span></li>
+                <li class="md-code__line"><span class="md-code__no"></span><span class="md-code__text"><span class="tok-com">// 阈值内的像素差异视为通过，超出即判定为回归</span></span></li>
+                <li class="md-code__line"><span class="md-code__no"></span><span class="md-code__text"><span class="tok-kw">return</span> <span class="tok-fn">diff</span><span class="tok-punct">(</span><span class="tok-var">baseline</span><span class="tok-punct">,</span> <span class="tok-var">shots</span><span class="tok-punct">,</span> <span class="tok-const">0.1</span><span class="tok-punct">)</span></span></li>
+              </ol>
+            </div>
+          </div>
+
+          <h2 id="table">
+            六、表格
+            <a class="md-anchor" href="#table" aria-label="标题锚点">#</a>
+          </h2>
+
+          <p>
+            表格在保持「一行发丝线」的克制前提下补齐四件事：<strong>行悬停反馈</strong>、
+            <strong>首列键列</strong>、<strong>长表吸顶表头</strong>、<strong>单元格内联元素收紧</strong>。
+            下面这张是「长表」变体：容器内滚动，表头吸顶。
+          </p>
+
+          <div class="md-table-wrap md-table-wrap--tall">
+            <table class="md-table md-table--key md-table--zebra">
+              <caption>令牌分层与职责（长表 · 在表内滚动，表头吸顶 · 斑马纹 · 首列键列）</caption>
+              <thead>
+                <tr>
+                  <th align="left">分组</th>
+                  <th align="left">命名</th>
+                  <th align="center">条数</th>
+                  <th align="left">说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>base 表面</td>
+                  <td><code>--surface-*</code></td>
+                  <td align="center">5</td>
+                  <td>明度台阶分层，禁止纯黑</td>
+                </tr>
+                <tr>
+                  <td>base 文本</td>
+                  <td><code>--text-*</code></td>
+                  <td align="center">4</td>
+                  <td>三级墨色，正文对比度 ≥ 7:1</td>
+                </tr>
+                <tr>
+                  <td>base 强调</td>
+                  <td><code>--accent-*</code></td>
+                  <td align="center">2</td>
+                  <td>填充与文本分离，单独控制对比度</td>
+                </tr>
+                <tr>
+                  <td>base 状态</td>
+                  <td><code>--success</code> 等</td>
+                  <td align="center">4</td>
+                  <td>成功 / 警告 / 危险 / 重要</td>
+                </tr>
+                <tr>
+                  <td>md 表面</td>
+                  <td><code>--md-surface-*</code></td>
+                  <td align="center">11</td>
+                  <td>纸面、代码底、引用底、提示块底</td>
+                </tr>
+                <tr>
+                  <td>md 文本</td>
+                  <td><code>--md-text-*</code></td>
+                  <td align="center">5</td>
+                  <td>正文 / 次级 / 弱化 / 强调 / 行内代码</td>
+                </tr>
+                <tr>
+                  <td>md 线条</td>
+                  <td><code>--md-line-*</code></td>
+                  <td align="center">7</td>
+                  <td>发丝线，层级靠明度而非描边</td>
+                </tr>
+                <tr>
+                  <td>md 标记</td>
+                  <td><code>--md-mark-bg</code> 等</td>
+                  <td align="center">7</td>
+                  <td><mark>高亮</mark>、插入、删除、下划线、按键</td>
+                </tr>
+                <tr>
+                  <td>md 提示块</td>
+                  <td><code>--md-callout-*</code></td>
+                  <td align="center">5</td>
+                  <td>对应 GitHub 五种提示块</td>
+                </tr>
+                <tr>
+                  <td>md 排版</td>
+                  <td><code>--md-size-*</code></td>
+                  <td align="center">27</td>
+                  <td>字号 / 行高 / 字重 / 字距</td>
+                </tr>
+                <tr>
+                  <td>md 间距</td>
+                  <td><code>--md-space-*</code></td>
+                  <td align="center">18</td>
+                  <td>8 级标尺 + 块级节奏</td>
+                </tr>
+                <tr>
+                  <td>md 语法</td>
+                  <td><code>--md-syntax-*</code></td>
+                  <td align="center">11</td>
+                  <td>浅深两套，<a href="https://shiki.style">shiki</a> 主题映射</td>
+                </tr>
+                <tr>
+                  <td>md 代码</td>
+                  <td><code>--md-code-*</code></td>
+                  <td align="center">6</td>
+                  <td>行号、diff 底色、高亮行</td>
+                </tr>
+                <tr>
+                  <td>md 表格</td>
+                  <td><code>--md-table-*</code></td>
+                  <td align="center">3</td>
+                  <td>行悬停、斑马纹、滚动阴影</td>
+                </tr>
+                <tr>
+                  <td>md 形状 / 度量 / 动效</td>
+                  <td><code>--md-radius-*</code> 等</td>
+                  <td align="center">7</td>
+                  <td>圆角、阅读宽度、缓动与时长</td>
+                </tr>
+                <tr>
+                  <td>合计</td>
+                  <td><code>--md-*</code></td>
+                  <td align="center">127</td>
+                  <td>base 18 + md 109</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h2 id="special">
+            七、特殊格式（源码 → 渲染）
+            <a class="md-anchor" href="#special" aria-label="标题锚点">#</a>
+          </h2>
+
+          <p>
+            <code>> [!NOTE]</code> 这类「非标准但已成事实」的语法，是编辑器之间差异最大的地方。
+            左边源码、右边渲染成对出现，方便逐条核对：语法长什么样，渲染就该长什么样。
+          </p>
+
+          <figure class="md-pair">
+            <div class="md-pair__panel">
+              <span class="md-pair__label">源码</span>
+              <pre class="md-source"><code><em>> [!NOTE]</em>
+> 提示块正文，支持 <em>**强调**</em>、行内代码与列表。</code></pre>
+            </div>
+            <div class="md-pair__panel">
+              <span class="md-pair__label">渲染</span>
+              <div class="md-pair__out">
+                <div class="md-callout md-callout--note">
+                  <div class="md-callout__title">
+                    <span class="md-callout__icon"></span> 说明
+                  </div>
+                  <div class="md-callout__body">
+                    <p>提示块正文，支持<strong>强调</strong>、行内代码与列表。</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </figure>
+
+          <figure class="md-pair">
+            <div class="md-pair__panel">
+              <span class="md-pair__label">源码</span>
+              <pre class="md-source"><code><em>> [!WARNING]</em> 磁盘写入失败
+> 首次写入需要管理员权限。
+>
+> 2. 确认路径可写；
+> 3. 重试上传。</code></pre>
+            </div>
+            <div class="md-pair__panel">
+              <span class="md-pair__label">渲染</span>
+              <div class="md-pair__out">
+                <div class="md-callout md-callout--warning">
+                  <div class="md-callout__title">
+                    <span class="md-callout__icon"></span> 注意 · 磁盘写入失败
+                  </div>
+                  <div class="md-callout__body">
+                    <p>首次写入需要管理员权限。</p>
+                    <ol>
+                      <li>检查目标目录；</li>
+                      <li>确认路径可写；</li>
+                      <li>重试上传。</li>
+                    </ol>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </figure>
+
+          <figure class="md-pair">
+            <div class="md-pair__panel">
+              <span class="md-pair__label">源码</span>
+              <pre class="md-source"><code><em>> [!TIP]</em>
+> 提示块里可以放代码：
+>
+> ```bash
+> npm run lint:design
+> ```</code></pre>
+            </div>
+            <div class="md-pair__panel">
+              <span class="md-pair__label">渲染</span>
+              <div class="md-pair__out">
+                <div class="md-callout md-callout--tip">
+                  <div class="md-callout__title">
+                    <span class="md-callout__icon"></span> 提示
+                  </div>
+                  <div class="md-callout__body">
+                    <p>提示块里可以放代码：</p>
+                    <div class="md-code md-code--plain">
+                      <div class="md-code__head">
+                        <span class="md-code__lang">bash</span>
+                        <span class="md-code__spacer"></span>
+                        <button class="md-code__btn" type="button">复制</button>
+                      </div>
+                      <div class="md-code__body">
+                        <ol class="md-code__lines">
+                          <li class="md-code__line">
+                            <span class="md-code__no"></span>
+                            <span class="md-code__text">npm run lint:design</span>
+                          </li>
+                        </ol>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </figure>
+
+          <figure class="md-pair">
+            <div class="md-pair__panel">
+              <span class="md-pair__label">源码</span>
+              <pre class="md-source"><code><em>:::note 可折叠区块</em>
+正文内容……
+:::</code></pre>
+            </div>
+            <div class="md-pair__panel">
+              <span class="md-pair__label">渲染（建议，尚未实现）</span>
+              <div class="md-pair__out">
+                <details class="md-details">
+                  <summary>可折叠区块</summary>
+                  <div class="md-details__body">
+                    <p>正文内容……</p>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </figure>
+
+          <h2 id="matrix">
+            八、格式支持矩阵
+            <a class="md-anchor" href="#matrix" aria-label="标题锚点">#</a>
+          </h2>
+
+          <p>
+            下面是把「还能支持什么」拆成可执行条目后的清单。<strong>现状</strong>一列基于当前
+            <code>remark-gfm</code> + <code>rehype-raw</code> + <code>rehype-sanitize</code> +
+            KaTeX + shiki + mermaid 的管线实测。
+          </p>
+
+          <div class="md-table-wrap">
+            <table class="md-table md-table--key">
+              <caption>可扩展格式清单（按建议优先级排序）</caption>
+              <thead>
+                <tr>
+                  <th align="left">格式</th>
+                  <th align="left">语法</th>
+                  <th align="left">现状</th>
+                  <th align="left">建议</th>
+                  <th align="center" class="md-nowrap">成本</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>GitHub 提示块</td>
+                  <td><code>> [!NOTE]</code></td>
+                  <td>已支持</td>
+                  <td>改样式：图标 + 彩色标题，去掉硬边框</td>
+                  <td align="center">低</td>
+                </tr>
+                <tr>
+                  <td>提示块自定义标题</td>
+                  <td><code>> [!NOTE] 标题</code></td>
+                  <td>未支持</td>
+                  <td>支持，标题后仍可跟多段内容</td>
+                  <td align="center">低</td>
+                </tr>
+                <tr>
+                  <td>diff 代码块</td>
+                  <td><code>```diff</code></td>
+                  <td>仅语言标签</td>
+                  <td>支持 +/- 行底色与行首符号</td>
+                  <td align="center">中</td>
+                </tr>
+                <tr>
+                  <td>代码块文件名</td>
+                  <td>标题行 / <code>file.ts</code></td>
+                  <td>未支持</td>
+                  <td>支持，标题条显示路径</td>
+                  <td align="center">低</td>
+                </tr>
+                <tr>
+                  <td>代码高亮行</td>
+                  <td><code>==文本==</code></td>
+                  <td>未支持</td>
+                  <td>与 <code>mark</code> 二选一，避免两套高亮语法</td>
+                  <td align="center">中</td>
+                </tr>
+                <tr>
+                  <td>容器语法</td>
+                  <td><code>:::note</code></td>
+                  <td>未支持</td>
+                  <td>作为 GitHub 提示块的替代方案，二选一</td>
+                  <td align="center">中</td>
+                </tr>
+                <tr>
+                  <td>折叠区块</td>
+                  <td><code>:::spoiler</code></td>
+                  <td>仅有 <code><details></code></td>
+                  <td>提供容器语法可覆盖折叠与提示块</td>
+                  <td align="center">中</td>
+                </tr>
+                <tr>
+                  <td>目录</td>
+                  <td><code>[TOC]</code></td>
+                  <td>侧边栏有大纲</td>
+                  <td>长文内联目录，按标题层级缩进</td>
+                  <td align="center">中</td>
+                </tr>
+                <tr>
+                  <td>任务列表</td>
+                  <td><code>- [ ]</code></td>
+                  <td>已支持</td>
+                  <td>补进度汇总与分组折叠</td>
+                  <td align="center">低</td>
+                </tr>
+                <tr>
+                  <td>脚注</td>
+                  <td><code>[^1]</code></td>
+                  <td>已支持</td>
+                  <td>补脚注回跳与多处引用</td>
+                  <td align="center">低</td>
+                </tr>
+                <tr>
+                  <td>Emoji 短代码</td>
+                  <td><code>:tada:</code></td>
+                  <td>未支持</td>
+                  <td>可选，取决于是否内置词表</td>
+                  <td align="center">中</td>
+                </tr>
+                <tr>
+                  <td>智能标点</td>
+                  <td>自动</td>
+                  <td>未支持</td>
+                  <td>可选，Typora 式弯引号与破折号</td>
+                  <td align="center">中</td>
+                </tr>
+                <tr>
+                  <td>链接卡片</td>
+                  <td>图片 + 链接</td>
+                  <td>仅图片</td>
+                  <td>可选，标题 + 描述 + 缩略图</td>
+                  <td align="center">中</td>
+                </tr>
+                <tr>
+                  <td>Mermaid / 公式</td>
+                  <td><code>```mermaid</code></td>
+                  <td>已支持</td>
+                  <td>保留，补暗色主题与失败降级</td>
+                  <td align="center">—</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h2 id="media">
+            九、图示与媒体
+            <a class="md-anchor" href="#media" aria-label="标题锚点">#</a>
+          </h2>
+
+          <figure>
+            <img
+              alt="渲染层结构示意"
+              src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 300'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23efe9dc'/%3E%3Cstop offset='1' stop-color='%23d7e0ee'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='640' height='300' fill='url(%23g)'/%3E%3Ccircle cx='492' cy='92' r='52' fill='%23ffffff' fill-opacity='.5'/%3E%3Cpath d='M0 232 L150 138 L268 214 L430 112 L640 198 L640 300 L0 300Z' fill='%23ffffff' fill-opacity='.38'/%3E%3Cpath d='M0 268 L160 196 L320 254 L470 176 L640 240 L640 300 L0 300Z' fill='%23ffffff' fill-opacity='.3'/%3E%3Ctext x='40' y='66' font-family='system-ui' font-size='26' fill='%233b3a35' opacity='.78'%3ELayers of tokens%3C/text%3E%3C/svg%3E"
+            />
+            <figcaption>图 1 · 令牌分层：base → md → 组件，依赖单向向下</figcaption>
+          </figure>
+
+          <div class="md-diagram">
+            <svg viewBox="0 0 560 180" role="img" aria-label="渲染流程示意">
+              <defs>
+                <marker
+                  id="arrow"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="7"
+                  markerHeight="7"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M0 0 L10 5 L0 10 z" fill="currentColor" opacity=".45" />
+                </marker>
+              </defs>
+              <g fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="1.5">
+                <path d="M150 90 H210" marker-end="url(#arrow)" />
+                <path d="M350 90 H410" marker-end="url(#arrow)" />
+              </g>
+              <g font-family="system-ui" font-size="13" text-anchor="middle">
+                <rect
+                  x="30"
+                  y="58"
+                  width="120"
+                  height="64"
+                  rx="10"
+                  fill="currentColor"
+                  fill-opacity=".07"
+                  stroke="currentColor"
+                  stroke-opacity=".22"
+                />
+                <text x="90" y="86" fill="currentColor" opacity=".9">
+                  Markdown
+                </text>
+                <text x="90" y="104" fill="currentColor" opacity=".55" font-size="11">
+                  AST
+                </text>
+                <rect
+                  x="210"
+                  y="58"
+                  width="140"
+                  height="64"
+                  rx="10"
+                  fill="currentColor"
+                  fill-opacity=".12"
+                  stroke="currentColor"
+                  stroke-opacity=".3"
+                />
+                <text x="280" y="86" fill="currentColor" opacity=".9">
+                  Token 层
+                </text>
+                <text x="280" y="104" fill="currentColor" opacity=".55" font-size="11">
+                  --md-*
+                </text>
+                <rect
+                  x="410"
+                  y="58"
+                  width="120"
+                  height="64"
+                  rx="10"
+                  fill="currentColor"
+                  fill-opacity=".07"
+                  stroke="currentColor"
+                  stroke-opacity=".22"
+                />
+                <text x="470" y="86" fill="currentColor" opacity=".9">
+                  渲染
+                </text>
+                <text x="470" y="104" fill="currentColor" opacity=".55" font-size="11">
+                  DOM
+                </text>
+              </g>
+            </svg>
+          </div>
+
+          <h2 id="collapse">
+            十、折叠与定义
+            <a class="md-anchor" href="#collapse" aria-label="标题锚点">#</a>
+          </h2>
+
+          <details class="md-details">
+            <summary>展开查看渲染细则</summary>
+            <div class="md-details__body">
+              <p>
+                折叠块使用「表面台阶 + 内嵌发丝线」代替描边，展开时箭头旋转 90°，动效 140ms。
+              </p>
+              <ul>
+                <li>不占用边框预算</li>
+                <li>与暗色补偿规则一致</li>
+              </ul>
+            </div>
+          </details>
+
+          <dl>
+            <dt>--md-flow-body</dt>
+            <dd>正文块之间的纵向节奏，0.78em，随字号自动缩放。</dd>
+            <dt>--md-measure</dt>
+            <dd>阅读测量宽度，68ch（约 720px @16px）。</dd>
+            <dt>--md-radius-code</dt>
+            <dd>代码块圆角，10px。</dd>
+          </dl>
+
+          <h2 id="math">
+            十一、公式与脚注
+            <a class="md-anchor" href="#math" aria-label="标题锚点">#</a>
+          </h2>
+
+          <p>
+            行内公式 <span class="md-math">E = mc<sup>2</sup></span> 与块级公式共用同一套数学字体，
+            分数使用 <span class="md-math">a/b</span> 的横线排版。
+          </p>
+
+          <div class="md-math__block">
+            <span class="md-frac"><span>∂f</span><span>∂x</span></span>
+            &nbsp;=&nbsp;
+            <span class="md-frac"><span>∂f</span><span>∂y</span></span>
+            &nbsp;=&nbsp;
+            <span class="md-frac"><span>−z</span><span>√(x² + y²)</span></span>
+          </div>
+
+          <p>
+            脚注引用<span class="footnote-ref">1</span>会在文末生成脚注区<span class="footnote-ref">2</span>，
+            行内与文末使用同一枚强调色。
+          </p>
+
+          <hr />
+
+          <section class="footnotes">
+            <h4>脚注</h4>
+            <ol>
+              <li id="fn-1">
+                <p>脚注引用使用上标锚点，hover 时展示目标文档段落。&#160;</p>
+              </li>
+              <li id="fn-2">
+                <p>文末脚注区以发丝线分隔，字号 0.9em，墨色降一级。&#160;</p>
+              </li>
+            </ol>
+          </section>
+        </div>
+      </article>
+    </div>
+
+    <div class="scrim" id="scrim"></div>
+    <aside class="drawer" id="drawer" aria-label="令牌表">
+      <div class="drawer__head">
+        <span id="drawerTitle">渲染令牌</span>
+        <button class="btn" type="button" id="closeDrawer">关闭</button>
+      </div>
+      <div class="drawer__body" id="tokenList"></div>
+    </aside>
+
+    <script>
+      (() => {
+        'use strict';
+
+        const root = document.documentElement;
+
+        /* ── 配色模式 ─────────────────────────────────────────────────── */
+        const modeButtons = Array.from(document.querySelectorAll('.seg button[data-mode]'));
+        const stored = (() => {
+          try {
+            return localStorage.getItem('md-token-preview-mode');
+          } catch {
+            return null;
+          }
+        })();
+
+        function applyMode(mode) {
+          root.dataset.colorMode = mode;
+          modeButtons.forEach((b) =>
+            b.setAttribute('aria-pressed', String(b.dataset.mode === mode))
+          );
+          try {
+            localStorage.setItem('md-token-preview-mode', mode);
+          } catch {
+            /* file:// 下可能被禁用，忽略 */
+          }
+          renderTokens();
+        }
+
+        modeButtons.forEach((btn) =>
+          btn.addEventListener('click', () => applyMode(btn.dataset.mode))
+        );
+
+        /* ── 令牌清单（名称 + 类型；值实时从计算样式读取）──────────────── */
+        const MANIFEST = `
+base 表面 :: --surface-sunken :: c
+base 表面 :: --surface-canvas :: c
+base 表面 :: --surface-base :: c
+base 表面 :: --surface-raised :: c
+base 表面 :: --surface-overlay :: c
+base 文本 :: --text-primary :: c
+base 文本 :: --text-secondary :: c
+base 文本 :: --text-tertiary :: c
+base 文本 :: --text-disabled :: c
+base 强调 :: --accent-fill :: c
+base 强调 :: --accent-text :: c
+base 状态 :: --success :: c
+base 状态 :: --warning :: c
+base 状态 :: --danger :: c
+base 状态 :: --important :: c
+base 线条 :: --hairline :: c
+base 线条 :: --hairline-strong :: c
+base 线条 :: --selection :: c
+md 表面 :: --md-surface :: c
+md 表面 :: --md-surface-raised :: c
+md 表面 :: --md-surface-sunken :: c
+md 表面 :: --md-surface-code :: c
+md 表面 :: --md-surface-code-head :: c
+md 表面 :: --md-surface-inline-code :: c
+md 表面 :: --md-surface-table-head :: c
+md 表面 :: --md-surface-quote :: c
+md 表面 :: --md-surface-callout :: c
+md 表面 :: --md-surface-code-title :: c
+md 表面 :: --md-surface-source :: c
+md 代码 :: --md-code-line-number :: c
+md 代码 :: --md-code-line-number-active :: c
+md 代码 :: --md-code-diff-add-bg :: c
+md 代码 :: --md-code-diff-del-bg :: c
+md 代码 :: --md-code-diff-mark :: c
+md 代码 :: --md-code-line-hl-bg :: c
+md 表格 :: --md-table-row-hover :: c
+md 表格 :: --md-table-zebra :: c
+md 表格 :: --md-table-shadow :: c
+md 源码 :: --md-source-text :: c
+md 源码 :: --md-source-marker :: c
+md 文本 :: --md-text :: c
+md 文本 :: --md-text-muted :: c
+md 文本 :: --md-text-subtle :: c
+md 文本 :: --md-text-accent :: c
+md 文本 :: --md-text-inline-code :: c
+md 线条 :: --md-line :: c
+md 线条 :: --md-line-strong :: c
+md 线条 :: --md-line-soft :: c
+md 线条 :: --md-line-code :: c
+md 线条 :: --md-line-table :: c
+md 线条 :: --md-line-callout :: c
+md 线条 :: --md-line-quote :: c
+md 标记 :: --md-mark-bg :: c
+md 标记 :: --md-ins-bg :: c
+md 标记 :: --md-underline :: c
+md 标记 :: --md-kbd-bg :: c
+md 标记 :: --md-kbd-line :: c
+md 标记 :: --md-kbd-shadow :: c
+md 标记 :: --md-selection :: c
+md 提示块 :: --md-callout-note :: c
+md 提示块 :: --md-callout-tip :: c
+md 提示块 :: --md-callout-warning :: c
+md 提示块 :: --md-callout-caution :: c
+md 提示块 :: --md-callout-important :: c
+md 排版 :: --md-font :: t
+md 排版 :: --md-font-code :: t
+md 排版 :: --md-font-math :: t
+md 字号 :: --md-size-h1 :: t
+md 字号 :: --md-size-h2 :: t
+md 字号 :: --md-size-h3 :: t
+md 字号 :: --md-size-h4 :: t
+md 字号 :: --md-size-h5 :: t
+md 字号 :: --md-size-h6 :: t
+md 字号 :: --md-size-body :: t
+md 字号 :: --md-size-code :: t
+md 字号 :: --md-size-caption :: t
+md 行高 :: --md-leading-h1 :: t
+md 行高 :: --md-leading-h2 :: t
+md 行高 :: --md-leading-h3 :: t
+md 行高 :: --md-leading-h4 :: t
+md 行高 :: --md-leading-h5 :: t
+md 行高 :: --md-leading-h6 :: t
+md 行高 :: --md-leading-body :: t
+md 行高 :: --md-leading-code :: t
+md 字重 :: --md-weight-body :: t
+md 字重 :: --md-weight-heading :: t
+md 字重 :: --md-weight-strong :: t
+md 字重 :: --md-weight-label :: t
+md 字距 :: --md-tracking-heading :: t
+md 字距 :: --md-tracking-h1 :: t
+md 字距 :: --md-tracking-caps :: t
+md 间距 :: --md-space-1 :: t
+md 间距 :: --md-space-2 :: t
+md 间距 :: --md-space-3 :: t
+md 间距 :: --md-space-4 :: t
+md 间距 :: --md-space-5 :: t
+md 间距 :: --md-space-6 :: t
+md 间距 :: --md-space-7 :: t
+md 间距 :: --md-space-8 :: t
+md 间距 :: --md-flow-body :: t
+md 间距 :: --md-flow-block :: t
+md 间距 :: --md-flow-heading-h2 :: t
+md 间距 :: --md-flow-heading-h3 :: t
+md 间距 :: --md-flow-heading-h4 :: t
+md 间距 :: --md-flow-heading-h5 :: t
+md 间距 :: --md-flow-heading-h6 :: t
+md 间距 :: --md-gap-inline :: t
+md 间距 :: --md-pad-code :: t
+md 间距 :: --md-pad-block :: t
+md 形状 :: --md-radius-code :: t
+md 形状 :: --md-radius-block :: t
+md 形状 :: --md-radius-inline :: t
+md 形状 :: --md-radius-pill :: t
+md 度量 :: --md-measure :: t
+md 动效 :: --md-ease :: t
+md 动效 :: --md-dur-hover :: t
+md 语法 :: --md-syntax-keyword :: c
+md 语法 :: --md-syntax-string :: c
+md 语法 :: --md-syntax-number :: c
+md 语法 :: --md-syntax-comment :: c
+md 语法 :: --md-syntax-function :: c
+md 语法 :: --md-syntax-tag :: c
+md 语法 :: --md-syntax-attribute :: c
+md 语法 :: --md-syntax-variable :: c
+md 语法 :: --md-syntax-operator :: c
+md 语法 :: --md-syntax-constant :: c
+md 语法 :: --md-syntax-punctuation :: c
+`;
+
+        const probe = document.createElement('span');
+        probe.style.cssText = 'position:absolute;width:0;height:0;visibility:hidden';
+        document.body.appendChild(probe);
+
+        function resolveColor(name) {
+          probe.style.color = 'transparent';
+          probe.style.color = `var(${name})`;
+          const resolved = getComputedStyle(probe).color;
+          return resolved && resolved !== 'rgba(0, 0, 0, 0)' ? resolved : null;
+        }
+
+        function resolveValue(name) {
+          return getComputedStyle(root).getPropertyValue(name).trim();
+        }
+
+        function renderTokens() {
+          const list = document.getElementById('tokenList');
+          const groups = new Map();
+
+          MANIFEST.trim()
+            .split('\n')
+            .forEach((line) => {
+              const [group, name, type] = line.split('::').map((s) => s.trim());
+              if (!groups.has(group)) groups.set(group, []);
+              groups.get(group).push({ name, type });
+            });
+
+          const frag = document.createDocumentFragment();
+          let total = 0;
+
+          groups.forEach((entries, group) => {
+            const section = document.createElement('section');
+            section.className = 'tok-group';
+
+            const title = document.createElement('h3');
+            title.className = 'tok-group__title';
+            title.textContent = `${group} · ${entries.length}`;
+            section.appendChild(title);
+
+            entries.forEach((entry) => {
+              total += 1;
+
+              const row = document.createElement('div');
+              row.className = 'tok';
+
+              const swatch = document.createElement('span');
+              swatch.className = 'tok__swatch';
+              if (entry.type === 'c') {
+                const color = resolveColor(entry.name);
+                if (color) {
+                  const inner = document.createElement('i');
+                  inner.style.background = color;
+                  swatch.appendChild(inner);
+                }
+              } else {
+                swatch.style.visibility = 'hidden';
+              }
+
+              const meta = document.createElement('div');
+
+              const name = document.createElement('div');
+              name.className = 'tok__name';
+              name.textContent = entry.name;
+
+              const value = document.createElement('div');
+              value.className = 'tok__value';
+              value.textContent = resolveValue(entry.name) || '—';
+
+              meta.append(name, value);
+              row.append(swatch, meta);
+              section.appendChild(row);
+            });
+
+            frag.appendChild(section);
+          });
+
+          list.replaceChildren(frag);
+          document.getElementById('drawerTitle').textContent = `渲染令牌 · ${total} 条`;
+        }
+
+        renderTokens();
+
+        /* ── 抽屉 ─────────────────────────────────────────────────────── */
+        const drawer = document.getElementById('drawer');
+        const scrim = document.getElementById('scrim');
+
+        function setDrawer(open) {
+          drawer.dataset.open = String(open);
+          scrim.dataset.open = String(open);
+        }
+
+        document.getElementById('toggleDrawer').addEventListener('click', () =>
+          setDrawer(drawer.dataset.open !== 'true')
+        );
+        document.getElementById('closeDrawer').addEventListener('click', () => setDrawer(false));
+        scrim.addEventListener('click', () => setDrawer(false));
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') setDrawer(false);
+        });
+
+        /* ── 复制 ─────────────────────────────────────────────────────── */
+        async function copyText(text) {
+          try {
+            await navigator.clipboard.writeText(text);
+            return true;
+          } catch {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.cssText = 'position:fixed;opacity:0';
+            document.body.appendChild(ta);
+            ta.select();
+            let ok = false;
+            try {
+              ok = document.execCommand('copy');
+            } catch {
+              ok = false;
+            }
+            ta.remove();
+            return ok;
+          }
+        }
+
+        function wireCopy(buttonId, styleId, label) {
+          const btn = document.getElementById(buttonId);
+          btn.addEventListener('click', async () => {
+            const css = document.getElementById(styleId).textContent.trim();
+            const ok = await copyText(css);
+            btn.dataset.state = ok ? 'done' : 'error';
+            btn.textContent = ok ? `已复制 ${label}` : `复制失败 · ${label}`;
+          });
+        }
+
+        wireCopy('copyTokens', 'md-tokens', '令牌');
+        wireCopy('copyComponents', 'md-components', '组件样式');
+
+        /* 初始化放在最后：renderTokens 依赖上面的 MANIFEST 声明 */
+        applyMode(stored === 'dark' || stored === 'light' ? stored : 'system');
+      })();
+    </script>
+  </body>
+</html>

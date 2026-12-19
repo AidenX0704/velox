@@ -1,239 +1,140 @@
 /*
- * Shiki emits `--shiki-light` / `--shiki-dark` custom properties per token
- * (defaultColor:false). This is the only place the two themes are stitched
- * together, so code colouring follows the app theme exactly.
+ * 代码块 · 运行时适配
+ * =============================================================================
+ * 视觉（尺寸、圆角、底色、行号、diff 行、开关）全部在
+ * modules/markdown-render/content.css 里。这个文件只处理两件渲染层不该知道的
+ * 事：
+ *
+ *   1. shiki 把主题写成每个 token 的内联自定义属性 --shiki-light / --shiki-dark，
+ *      需要在这里按当前配色模式挑一条。
+ *   2. 富编辑器代码块的语言选择浮层（只存在于编辑态）。
  */
-.markdown-code-block .shiki,
-.markdown-code-block .shiki span {
-  color: var(--shiki-light);
-  font-style: var(--shiki-light-font-style);
-  font-weight: var(--shiki-light-font-weight);
-  text-decoration: var(--shiki-light-text-decoration);
+
+/* ── shiki 主题拼接 ─────────────────────────────────────────────────── */
+
+.md-code .shiki,
+.md-code .shiki span {
+  color: var(--shiki-light, inherit);
+  font-style: var(--shiki-light-font-style, inherit);
+  font-weight: var(--shiki-light-font-weight, inherit);
+  text-decoration: var(--shiki-light-text-decoration, inherit);
   background: transparent !important;
 }
 
-[data-color-mode='dark'] .markdown-code-block .shiki,
-[data-color-mode='dark'] .markdown-code-block .shiki span {
-  color: var(--shiki-dark);
-  font-style: var(--shiki-dark-font-style);
-  font-weight: var(--shiki-dark-font-weight);
-  text-decoration: var(--shiki-dark-text-decoration);
+[data-color-mode='dark'] .md-code .shiki,
+[data-color-mode='dark'] .md-code .shiki span {
+  color: var(--shiki-dark, inherit);
+  font-style: var(--shiki-dark-font-style, inherit);
+  font-weight: var(--shiki-dark-font-weight, inherit);
+  text-decoration: var(--shiki-dark-text-decoration, inherit);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-color-mode='light']) .markdown-code-block .shiki,
-  :root:not([data-color-mode='light']) .markdown-code-block .shiki span {
-    color: var(--shiki-dark);
-    font-style: var(--shiki-dark-font-style);
-    font-weight: var(--shiki-dark-font-weight);
-    text-decoration: var(--shiki-dark-text-decoration);
+  :root:not([data-color-mode='light']) .md-code .shiki,
+  :root:not([data-color-mode='light']) .md-code .shiki span {
+    color: var(--shiki-dark, inherit);
+    font-style: var(--shiki-dark-font-style, inherit);
+    font-weight: var(--shiki-dark-font-weight, inherit);
+    text-decoration: var(--shiki-dark-text-decoration, inherit);
   }
 }
 
-.markdown-code-block .shiki {
+.md-code .shiki {
   margin: 0;
   padding: 0;
   overflow: visible;
-  background: transparent !important;
-  font-family: var(--code-font-family);
-  font-size: var(--code-font-size);
-  line-height: var(--code-line-height);
-}
-
-.markdown-code-block {
-  --code-bg: color-mix(in oklab, var(--surface-canvas), #1c1b19 3.5%);
-  --code-toolbar-bg: transparent;
-  --code-toolbar-hover-bg: color-mix(in oklab, currentColor 8%, transparent);
-  --code-text: var(--text-primary);
-  --code-muted: var(--text-tertiary);
-  --code-border: color-mix(in oklab, #1c1b19 8%, transparent);
-  --code-popover-shadow: 0 12px 32px -12px rgba(15, 14, 12, 0.28);
-  --code-font-size: 0.875em;
-  --code-line-height: 1.62;
-  --syntax-keyword: #cf222e;
-  --syntax-string: #0a3069;
-  --syntax-comment: #6e7781;
-  --syntax-number: #0550ae;
-  --syntax-type: #8250df;
-  --syntax-tag: #116329;
-
-  position: relative;
-  margin: 1.3em 0;
-  padding: 0 !important;
-  overflow: visible;
-  border: 0 !important;
-  border-radius: var(--radius-xl) !important;
-  background: var(--code-bg) !important;
-  /* Rule 1: the block is defined by a 1px inset hairline, never a border. */
-  box-shadow: inset 0 0 0 1px var(--code-border) !important;
-  font-family: var(--code-font-family, ui-monospace, SFMono-Regular, Consolas, monospace);
-  font-variant-numeric: tabular-nums;
-}
-
-[data-color-mode='dark'] .markdown-code-block {
-  --code-bg: #111110;
-  --code-toolbar-bg: transparent;
-  --code-toolbar-hover-bg: color-mix(in oklab, #ffffff 8%, transparent);
-  --code-text: #d6d3cc;
-  --code-muted: #8d8981;
-  --code-border: color-mix(in oklab, #e8e6e1 7%, transparent);
-  --code-popover-shadow: 0 14px 34px -14px rgba(0, 0, 0, 0.6);
-  --syntax-keyword: #ff7b72;
-  --syntax-string: #a5d6ff;
-  --syntax-comment: #8b949e;
-  --syntax-number: #79c0ff;
-  --syntax-type: #d2a8ff;
-  --syntax-tag: #7ee787;
-}
-
-.markdown-code-toolbar {
-  position: absolute;
-  z-index: 3;
-  top: 2px;
-  right: 8px;
-  left: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 18px;
-  min-height: 18px;
-  gap: 8px;
-  padding: 0;
-  border: 0;
   border-radius: 0;
-  color: var(--code-muted);
-  background: transparent;
-  font-size: 11px;
-  line-height: 1;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur-fast) var(--ease-out-quart);
+  background: transparent !important;
+  font-family: var(--md-font-code);
+  font-size: var(--md-size-code);
+  line-height: var(--md-leading-code);
 }
 
-.markdown-code-block:hover .markdown-code-toolbar,
-.markdown-code-block:focus-within .markdown-code-toolbar {
-  opacity: 1;
-  pointer-events: auto;
+.md-code .shiki code {
+  background: transparent !important;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
 }
 
-.markdown-code-title {
-  display: inline-flex;
-  align-items: center;
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--code-muted);
-  line-height: 1;
-}
+/* ── 语言选择浮层（仅编辑态）───────────────────────────────────────── */
 
-.markdown-code-language {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  height: 18px;
-  padding: 0 4px;
-  border: 0 !important;
-  border-radius: 3px;
-  color: var(--code-muted);
-  background: var(--code-toolbar-bg);
-  font-family: var(--code-font-family);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-
-.markdown-code-language-picker {
+.md-code__lang-picker {
   position: relative;
   display: inline-flex;
   align-items: center;
   min-width: 0;
 }
 
-.markdown-code-language-trigger {
-  max-width: min(172px, 32vw);
-  padding: 0 18px 0 4px;
-  color: var(--code-muted) !important;
-  border: 1px solid transparent !important;
-  outline: none;
+.md-code__lang-trigger {
+  max-width: min(9.5rem, 32vw);
+  gap: 0.35em;
   cursor: pointer;
 }
 
-.markdown-code-language-trigger span {
+.md-code__lang-trigger > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.markdown-code-language-trigger::after {
-  position: absolute;
-  right: 3px;
-  width: 10px;
-  height: 10px;
+.md-code__lang-trigger::after {
+  width: 0.6em;
+  height: 0.6em;
+  flex: none;
   background-color: currentColor;
   content: '';
-  opacity: 0.72;
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  opacity: 0;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   mask-position: center;
   mask-repeat: no-repeat;
   mask-size: contain;
+  transition: opacity var(--md-dur-hover) var(--md-ease);
 }
 
-.markdown-code-language-trigger:hover,
-.markdown-code-language-trigger:focus-visible,
-.markdown-code-language-trigger[aria-expanded='true'] {
-  color: var(--code-text) !important;
-  background: var(--code-toolbar-hover-bg) !important;
+/* 设计稿里语言标签是静态药丸；选择器的箭头只在悬停/展开时露出来 */
+.md-code__lang-trigger:hover::after,
+.md-code__lang-trigger:focus-visible::after,
+.md-code__lang-trigger[aria-expanded='true']::after {
+  opacity: 0.72;
 }
 
-.markdown-code-language-menu {
+.md-code__lang-menu {
   position: absolute;
   z-index: 40;
   top: calc(100% + 6px);
   left: 0;
-  width: 220px;
+  width: 13.75rem;
   overflow: hidden;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  border-radius: 6px;
-  color: #1d2129;
-  background: #ffffff;
-  box-shadow: var(--code-popover-shadow);
-  font-family: var(
-    --markdown-font-family,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif
-  );
+  border-radius: var(--md-radius-block);
+  color: var(--md-text);
+  background: var(--md-surface-raised);
+  box-shadow:
+    inset 0 0 0 1px var(--md-line-strong),
+    0 12px 32px -12px color-mix(in oklab, var(--text-primary) 28%, transparent);
+  font-family: var(--md-font);
+  font-size: 0.8125rem;
 }
 
-[data-color-mode='dark'] .markdown-code-language-menu {
-  border-color: rgba(255, 255, 255, 0.08);
-  color: var(--text-primary);
-  background: var(--surface-raised, #232731);
-}
-
-.markdown-code-language-search {
+.md-code__lang-search {
   position: sticky;
   z-index: 1;
   top: 0;
   display: flex;
   align-items: center;
-  height: 34px;
-  padding: 0 10px;
-  border-bottom: 1px solid #e5e6eb;
+  gap: 0.45em;
+  padding: 0 var(--md-space-4);
+  border-bottom: 1px solid var(--md-line);
   background: inherit;
+  min-height: 2.125rem;
 }
 
-[data-color-mode='dark'] .markdown-code-language-search {
-  border-bottom-color: var(--line-soft, rgba(255, 255, 255, 0.08));
-}
-
-.markdown-code-language-search::before {
+.md-code__lang-search::before {
   flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
-  margin-right: 7px;
-  background: #86909c;
+  width: 0.85em;
+  height: 0.85em;
+  background: var(--md-text-subtle);
   content: '';
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
   mask-position: center;
@@ -241,80 +142,67 @@
   mask-size: contain;
 }
 
-.markdown-code-language-search input {
+.md-code__lang-search input {
   width: 100%;
   min-width: 0;
   padding: 0;
   border: 0;
-  color: #1d2129;
+  color: var(--md-text);
   background: transparent;
   font: inherit;
-  font-size: 13px;
   outline: none;
 }
 
-[data-color-mode='dark'] .markdown-code-language-search input {
-  color: var(--text-primary);
+.md-code__lang-search input::placeholder {
+  color: var(--md-text-subtle);
 }
 
-.markdown-code-language-search input::placeholder {
-  color: #86909c;
-}
-
-.markdown-code-language-list {
-  max-height: 240px;
+.md-code__lang-list {
+  max-height: 15rem;
   padding: 4px 0;
   overflow: auto;
-  scrollbar-color: rgba(0, 0, 0, 0.22) transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
   scrollbar-width: thin;
 }
 
-.markdown-code-language-option,
-.markdown-code-language-empty {
+.md-code__lang-option,
+.md-code__lang-empty {
   display: flex;
   align-items: center;
   width: calc(100% - 8px);
-  min-height: 30px;
+  min-height: 1.875rem;
   margin: 0 4px;
-  padding: 0 10px;
+  padding: 0 var(--md-space-3);
   border: 0;
-  border-radius: 4px;
-  color: #1d2129;
+  border-radius: var(--md-radius-inline);
+  color: var(--md-text);
   background: transparent;
-  font-size: 12px;
-  line-height: 30px;
+  font: inherit;
   text-align: left;
 }
 
-[data-color-mode='dark'] .markdown-code-language-option,
-[data-color-mode='dark'] .markdown-code-language-empty {
-  color: var(--text-primary);
-}
-
-.markdown-code-language-option {
+.md-code__lang-option {
   justify-content: space-between;
   cursor: pointer;
+  transition:
+    color var(--md-dur-hover) var(--md-ease),
+    background var(--md-dur-hover) var(--md-ease);
 }
 
-.markdown-code-language-option:hover,
-.markdown-code-language-option:focus-visible {
-  background: #f2f3f5;
+.md-code__lang-option:hover,
+.md-code__lang-option:focus-visible {
+  background: var(--md-table-row-hover);
   outline: none;
 }
 
-[data-color-mode='dark'] .markdown-code-language-option:hover,
-[data-color-mode='dark'] .markdown-code-language-option:focus-visible {
-  background: var(--surface-hover, #353b47);
+.md-code__lang-option[aria-selected='true'] {
+  color: var(--md-text-accent);
 }
 
-.markdown-code-language-option[aria-selected='true'] {
-  color: #1677ff;
-}
-
-.markdown-code-language-option[aria-selected='true']::after {
-  width: 14px;
-  height: 14px;
-  margin-left: 12px;
+.md-code__lang-option[aria-selected='true']::after {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-left: 0.75rem;
   background: currentColor;
   content: '';
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
@@ -323,85 +211,21 @@
   mask-size: contain;
 }
 
-.markdown-code-language-empty {
-  color: #86909c;
+.md-code__lang-empty {
+  color: var(--md-text-subtle);
 }
 
-.markdown-code-actions {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-}
+/* ── 复制反馈 ───────────────────────────────────────────────────────── */
 
-.markdown-code-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 20px;
-  min-width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0 !important;
-  border-radius: 5px;
-  color: var(--code-muted);
-  background: transparent;
-  cursor: pointer;
-  transform-origin: center;
-  transition:
-    color var(--dur-fast) var(--ease-out-quart),
-    background var(--dur-fast) var(--ease-out-quart);
-}
-
-.markdown-code-action:hover,
-.markdown-code-action:focus-visible {
-  color: var(--code-text);
-  background: var(--code-toolbar-hover-bg);
-  outline: none;
-}
-
-.markdown-code-action span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.markdown-code-action::before {
-  width: 11px;
-  height: 11px;
-  background-color: currentColor;
-  content: '';
-  mask-position: center;
-  mask-repeat: no-repeat;
-  mask-size: contain;
-}
-
-.markdown-code-action-copy::before {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='13' height='13' rx='2'/%3E%3Cpath d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/%3E%3C/svg%3E");
-}
-
-.markdown-code-block[data-copy-state='copied'] .markdown-code-action-copy {
-  color: var(--success, #15803d);
-}
-
-.markdown-code-block[data-copy-state='copied'] .markdown-code-action-copy::before {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m20 6-11 11-5-5'/%3E%3C/svg%3E");
-}
-
-/* Rule 9 + rule 10: under-damped micro-bounce (k=380, c=18 → ~6% visible
-   overshoot), then the confirmation holds ~2.2s and fades over the last 0.3s. */
-.markdown-code-block[data-copy-state='copied'] .markdown-code-action-copy {
+/* Rule 9 + rule 10: under-damped micro-bounce, then the confirmation holds
+   ~2.2s and fades over the last 0.3s. */
+.md-code[data-copy-state='copied'] .md-code__btn--copy {
   animation:
-    code-copy-pop var(--dur-pop, 420ms) linear both,
-    code-copy-fade var(--dur-feedback, 2500ms) var(--ease-out-quart) forwards;
+    md-code-copy-pop var(--dur-pop, 420ms) linear both,
+    md-code-copy-fade var(--dur-feedback, 2500ms) var(--ease-out-quart) forwards;
 }
 
-@keyframes code-copy-pop {
+@keyframes md-code-copy-pop {
   0% {
     transform: scale(0.68);
   }
@@ -422,7 +246,7 @@
   }
 }
 
-@keyframes code-copy-fade {
+@keyframes md-code-copy-fade {
   0%,
   88% {
     opacity: 1;
@@ -432,172 +256,31 @@
   }
 }
 
-.markdown-code-block .markdown-code-pre {
-  display: block;
-  min-width: 0;
-  margin: 0;
-  padding: 0 !important;
-  overflow: hidden;
-  border: 0;
-  border-radius: 6px;
-  background: var(--code-bg);
-}
+/* ── 折叠 / 自动换行的可见文案（编辑态用真实按钮，只读预览用 label）── */
 
-.markdown-code-line-numbers {
-  display: none;
-  min-width: 2.6em;
-  padding: 20px 10px 10px;
-  /* Rule 1: the gutter is separated by tone, not a vertical rule. */
-  border-right: 0;
-  color: color-mix(in oklab, var(--code-muted) 62%, transparent);
-  background: color-mix(in oklab, var(--code-toolbar-bg), #1c1b19 2%);
-  font-family: var(--code-font-family);
-  font-size: var(--code-font-size);
-  line-height: var(--code-line-height);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: pre;
-  user-select: none;
-}
-
-.markdown-code-block[data-line-numbers='true'] .markdown-code-pre,
-.preview-edit-shell[data-code-line-numbers='true'] .markdown-code-block .markdown-code-pre {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-}
-
-.markdown-code-block[data-line-numbers='true'] .markdown-code-line-numbers,
-.preview-edit-shell[data-code-line-numbers='true']
-  .markdown-code-block
-  .markdown-code-line-numbers {
-  display: block;
-}
-
-.markdown-code-content {
-  position: relative;
-  display: block;
-  width: 100%;
-  min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-color: color-mix(in srgb, var(--code-muted), transparent 62%) transparent;
-  scrollbar-width: thin;
-}
-
-.markdown-code-content::-webkit-scrollbar {
-  height: 8px;
-}
-
-.markdown-code-content::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--code-muted), transparent 62%);
-  background-clip: padding-box;
-}
-
-.markdown-code-block .markdown-code-content code {
-  display: block;
-  min-width: max-content;
-  padding: 20px 14px 10px;
-  overflow: visible;
-  color: var(--code-text);
-  background: transparent;
-  font-family: var(--code-font-family);
-  font-size: var(--code-font-size);
-  font-variant-ligatures: none;
-  line-height: var(--code-line-height);
-  tab-size: 2;
-}
-
-.markdown-code-block .shiki,
-.markdown-code-block .markdown-code-fallback {
-  margin: 0;
-  overflow: visible;
-  border-radius: 0;
-  color: var(--shiki-light, var(--code-text));
-  background: transparent !important;
-}
-
-.markdown-code-block .shiki span {
-  color: var(--shiki-light, inherit);
-}
-
-[data-color-mode='dark'] .markdown-code-block .shiki,
-[data-color-mode='dark'] .markdown-code-block .shiki span {
-  color: var(--shiki-dark, inherit);
-}
-
-.markdown-code-block .shiki code {
-  background: transparent !important;
-}
-
-.markdown-code-raw {
+.md-code__btn--expand,
+.md-code__btn--collapse {
   display: none;
 }
 
-.preview-edit-prosemirror .ProseMirror .preview-edit-code-block .markdown-code-editor-layer,
-.preview-edit-prosemirror .ProseMirror .preview-edit-code-block .markdown-code-highlight-layer {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: max-content;
-  margin: 0;
-  padding: 20px 14px 10px;
-  overflow: visible;
-  border: 0;
-  color: inherit;
-  background: transparent;
-  box-shadow: none;
-  font: inherit;
-  font-size: var(--code-font-size);
-  font-variant-ligatures: none;
-  line-height: var(--code-line-height);
-  tab-size: inherit;
-  white-space: pre;
-  word-break: normal;
-  overflow-wrap: normal;
-  text-decoration: none;
+.md-code[data-collapsed='true'] .md-code__btn--expand {
+  display: inline-flex;
 }
 
-.preview-edit-prosemirror .ProseMirror .preview-edit-code-block .markdown-code-editor-layer {
-  position: relative;
-  z-index: 2;
-  color: transparent !important;
-  caret-color: var(--text-primary);
-  background: transparent !important;
-  outline: none;
-  text-shadow: none;
-  -webkit-text-fill-color: transparent;
+.md-code[data-collapsed='true'] .md-code__btn--collapse {
+  display: none;
 }
 
-.preview-edit-prosemirror .ProseMirror .preview-edit-code-block .markdown-code-highlight-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
+.md-code:not([data-collapsed='true']) .md-code__btn--collapse {
+  display: inline-flex;
 }
 
-.preview-edit-prosemirror .ProseMirror .preview-edit-code-block .markdown-code-pre {
-  position: relative;
-}
-
-.preview-edit-prosemirror .ProseMirror .preview-edit-code-block.ProseMirror-selectednode {
-  outline: 1px solid rgba(var(--theme-accent-rgb, 22, 119, 255), 0.42);
-  outline-offset: 0;
-  box-shadow: none !important;
-}
-
-.preview-edit-prosemirror
-  .ProseMirror
-  .preview-edit-code-block
-  .markdown-code-editor-layer::selection {
-  color: transparent;
-  background: rgba(var(--theme-accent-rgb, 22, 119, 255), 0.24);
+.md-code:not([data-collapsed='true']) .md-code__btn--expand {
+  display: none;
 }
 
 @media (hover: none), (max-width: 760px) {
-  .markdown-code-toolbar {
-    opacity: 1;
-    pointer-events: auto;
+  .md-code__head {
+    gap: var(--md-space-2);
   }
 }

@@ -23,7 +23,14 @@ import { PNG } from 'pngjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BASELINE_DIR = join(root, 'design', 'baselines')
-const FIXTURE = join(root, 'design', 'fixtures', 'typography.md')
+/**
+ * 样张覆盖 design/markdown-render-tokens.html 的每一节：
+ *   typography  标题层级、行内标记、列表、引用、提示块
+ *   blocks      代码块（含 diff / 终端）、表格、公式
+ *   callouts    五种提示块 + 自定义标题 + 块内代码
+ *   tables      列宽分配、单元格对齐、键列、长表吸顶滚动
+ */
+const FIXTURES = ['typography', 'blocks', 'callouts', 'tables']
 const WINDOW_SIZE = '1280x820'
 const CAPTURE_DELAY = '1600'
 const TIMEOUT_MS = 40_000
@@ -32,10 +39,10 @@ const CHANNEL_THRESHOLD = 12
 /** Allowed fraction of changed pixels. */
 const MAX_DIFF_RATIO = 0.002
 
-const scenarios = [
-  { name: 'editor-light', appearance: 'light' },
-  { name: 'editor-dark', appearance: 'dark' }
-]
+const scenarios = FIXTURES.flatMap((fixture) => [
+  { name: `${fixture}-light`, fixture, appearance: 'light' },
+  { name: `${fixture}-dark`, fixture, appearance: 'dark' }
+])
 
 const update = process.argv.includes('--update')
 
@@ -51,7 +58,7 @@ async function capture(scenario) {
     electronPath,
     [
       '.',
-      FIXTURE,
+      join(root, 'design', 'fixtures', `${scenario.fixture}.md`),
       `--capture=${target}`,
       `--capture-delay=${CAPTURE_DELAY}`,
       `--appearance=${scenario.appearance}`,

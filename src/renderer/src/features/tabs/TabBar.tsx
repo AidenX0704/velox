@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { Dropdown, Tooltip } from '../../ui'
+import { Dropdown } from '../../ui'
 import { IconClose, IconPlus, IconLockStroked } from '@douyinfe/semi-icons'
 import type { TabBarProps, TabState } from './types'
 
@@ -176,25 +176,21 @@ export function TabBar({
                 {tab.document.title}
               </span>
               {tab.document.dirty && <span className="tabbar-tab-dirty" aria-label="未保存" />}
-              <Tooltip content="关闭" position="top">
-                <button
-                  className="tabbar-tab-close"
-                  type="button"
-                  aria-label={`关闭 ${tab.document.title}`}
-                  onClick={(e) => handleCloseClick(e, tab.id)}
-                >
-                  <IconClose size="small" />
-                </button>
-              </Tooltip>
+              <button
+                className="tabbar-tab-close"
+                type="button"
+                aria-label={`关闭 ${tab.document.title}`}
+                onClick={(e) => handleCloseClick(e, tab.id)}
+              >
+                <IconClose size="small" />
+              </button>
             </div>
           </Dropdown>
         ))}
       </div>
-      <Tooltip content="新建标签页" position="bottom">
-        <button className="tabbar-new-tab" type="button" aria-label="新建标签页" onClick={onNewTab}>
-          <IconPlus size="small" />
-        </button>
-      </Tooltip>
+      <button className="tabbar-new-tab" type="button" aria-label="新建标签页" onClick={onNewTab}>
+        <IconPlus size="small" />
+      </button>
     </div>
   )
 }

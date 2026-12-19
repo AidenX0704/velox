@@ -1,0 +1,1597 @@
+/*
+ * Velox markdown render — 2. content（.md 组件层）
+ * =============================================================================
+ *
+ * 这一层只描述「渲染出来的 Markdown 长什么样」，不关心它长在哪个界面里。
+ * 规则与 docs/design/markdown-render-tokens.html 的 <style id="md-components">
+ * 一一对应；应用侧 DOM 差异（ProseMirror 的代码块、表格包装器）在文末
+ * 「APP DOM ADAPTER」一节里补齐，仍然只引用 --md-* 令牌。
+ *
+ * 硬约束：本文件不允许出现字面色值。需要新颜色就往 tokens.css 加令牌。
+ *
+ * 结构约定（自定义样式可以直接挂这些类）：
+ *   .md                      渲染根
+ *   .md-code · .md-table · .md-callout · .md-details · .md-diagram
+ *   .md-math · .md-badge
+ *   .md-code__title 等 BEM 子块见各节
+ */
+
+/* ═════════════════════════════════════════════════════════════════════════
+   根
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md {
+  /* 阅读测量宽度：设计稿锁定 68ch。容器比它宽时居中，比它窄时自适应。 */
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--md-measure);
+  margin-inline: auto;
+  font-family: var(--md-font);
+  font-size: var(--md-size-body);
+  line-height: var(--md-leading-body);
+  color: var(--md-text);
+  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word;
+}
+
+.md ::selection {
+  background: var(--md-selection);
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   标题
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md :is(h1, h2, h3, h4, h5, h6) {
+  position: relative;
+  margin: 0;
+  color: var(--md-text);
+  font-weight: var(--md-weight-heading);
+  letter-spacing: var(--md-tracking-heading);
+  text-wrap: balance;
+  scroll-margin-top: 32px;
+}
+
+.md h1 {
+  font-size: var(--md-size-h1);
+  line-height: var(--md-leading-h1);
+  letter-spacing: var(--md-tracking-h1);
+}
+
+.md h2 {
+  margin-top: var(--md-flow-heading-h2);
+  padding-bottom: 0.3em;
+  font-size: var(--md-size-h2);
+  line-height: var(--md-leading-h2);
+  box-shadow: inset 0 -1px 0 var(--md-line);
+}
+
+.md h3 {
+  margin-top: var(--md-flow-heading-h3);
+  font-size: var(--md-size-h3);
+  line-height: var(--md-leading-h3);
+}
+
+.md h4 {
+  margin-top: var(--md-flow-heading-h4);
+  font-size: var(--md-size-h4);
+  line-height: var(--md-leading-h4);
+}
+
+.md h5 {
+  margin-top: var(--md-flow-heading-h5);
+  font-size: var(--md-size-h5);
+  line-height: var(--md-leading-h5);
+}
+
+.md h6 {
+  margin-top: var(--md-flow-heading-h6);
+  color: var(--md-text-muted);
+  font-size: var(--md-size-h6);
+  line-height: var(--md-leading-h6);
+  letter-spacing: var(--md-tracking-caps);
+}
+
+.md h2 + *,
+.md h3 + *,
+.md h4 + * {
+  margin-top: var(--md-flow-body);
+}
+
+.md-anchor {
+  position: absolute;
+  left: -0.9em;
+  width: 0.9em;
+  color: var(--md-text-subtle);
+  font-weight: var(--md-weight-body);
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity var(--md-dur-hover) var(--md-ease);
+}
+
+.md :is(h1, h2, h3, h4, h5, h6):hover .md-anchor {
+  opacity: 0.65;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   段落与流
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md p {
+  margin: var(--md-flow-body) 0;
+  text-wrap: pretty;
+}
+
+.md p:first-child {
+  margin-top: 0;
+}
+
+.md p:last-child {
+  margin-bottom: 0;
+}
+
+.md p:has(+ ul),
+.md p:has(+ ol) {
+  margin-bottom: 0.3em;
+}
+
+.md hr {
+  height: 1px;
+  margin: 2.2em 0;
+  border: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--md-line) 12%,
+    var(--md-line) 88%,
+    transparent
+  );
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   列表
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md ul,
+.md ol {
+  margin: var(--md-flow-body) 0;
+  padding-left: 1.45em;
+  list-style-position: outside;
+}
+
+.md ul {
+  list-style-type: disc;
+}
+
+.md ol {
+  list-style-type: decimal;
+}
+
+.md li {
+  margin: 0.34em 0;
+  padding-left: 0.16em;
+}
+
+.md li > p {
+  margin: 0.24em 0;
+}
+
+.md li > ul,
+.md li > ol {
+  margin: 0.32em 0;
+}
+
+.md li::marker {
+  color: var(--md-text-accent);
+  font-weight: var(--md-weight-strong);
+}
+
+.md ul ul {
+  list-style-type: circle;
+}
+
+.md ul ul ul {
+  list-style-type: square;
+}
+
+.md ol ol {
+  list-style-type: lower-alpha;
+}
+
+.md ol ol ol {
+  list-style-type: lower-roman;
+}
+
+.md .task-list-item {
+  list-style: none;
+}
+
+.md .task-list-item input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 0 0.5em 0 -1.35em;
+  accent-color: var(--md-text-accent);
+  vertical-align: -0.12em;
+}
+
+.md .task-list-item:has(input:checked) {
+  color: var(--md-text-subtle);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--md-text-subtle) 72%, transparent);
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   引用
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md blockquote {
+  margin: var(--md-flow-block) 0;
+  padding: 0.72em 1.05em;
+  border: 0;
+  border-inline-start: 2px solid var(--md-line-quote);
+  border-radius: 0 var(--md-radius-block) var(--md-radius-block) 0;
+  color: var(--md-text-muted);
+  background: var(--md-surface-quote);
+  font-style: normal;
+  text-wrap: pretty;
+}
+
+.md blockquote > :first-child {
+  margin-top: 0;
+}
+
+.md blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.md blockquote blockquote {
+  margin: 0.8em 0;
+  background: transparent;
+}
+
+.md blockquote footer {
+  margin-top: 0.55em;
+  color: var(--md-text-subtle);
+  font-size: var(--md-size-caption);
+}
+
+.md blockquote footer::before {
+  content: '— ';
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   提示块（GitHub [!NOTE] 家族）
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md-callout {
+  --md-callout-color: var(--md-callout-note);
+
+  margin: var(--md-flow-block) 0;
+  padding: var(--md-pad-block);
+  border: 1px solid color-mix(in oklab, var(--md-callout-color) 26%, transparent);
+  border-radius: var(--md-radius-block);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--md-callout-color) 7%, transparent),
+      transparent 62%
+    ),
+    var(--md-surface-callout);
+}
+
+.md-callout__title {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin-bottom: 0.35em;
+  color: var(--md-callout-color);
+  font-size: 0.875rem;
+  font-weight: var(--md-weight-label);
+  letter-spacing: 0.01em;
+}
+
+.md-callout__icon {
+  width: 1.05em;
+  height: 1.05em;
+  flex: none;
+  background: currentColor;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+
+.md-callout__label {
+  flex: none;
+}
+
+.md-callout__separator {
+  flex: none;
+  color: color-mix(in oklab, var(--md-callout-color) 45%, transparent);
+}
+
+.md-callout__custom {
+  min-width: 0;
+  color: var(--md-text);
+  font-weight: var(--md-weight-body);
+  overflow-wrap: anywhere;
+}
+
+.md-callout__body > :first-child {
+  margin-top: 0;
+}
+
+.md-callout__body > :last-child {
+  margin-bottom: 0;
+}
+
+.md-callout--note {
+  --md-callout-color: var(--md-callout-note);
+}
+.md-callout--note .md-callout__icon {
+  mask-image: var(--md-icon-note);
+}
+.md-callout--tip {
+  --md-callout-color: var(--md-callout-tip);
+}
+.md-callout--tip .md-callout__icon {
+  mask-image: var(--md-icon-tip);
+}
+.md-callout--warning {
+  --md-callout-color: var(--md-callout-warning);
+}
+.md-callout--warning .md-callout__icon {
+  mask-image: var(--md-icon-warning);
+}
+.md-callout--caution {
+  --md-callout-color: var(--md-callout-caution);
+}
+.md-callout--caution .md-callout__icon {
+  mask-image: var(--md-icon-caution);
+}
+.md-callout--important {
+  --md-callout-color: var(--md-callout-important);
+}
+.md-callout--important .md-callout__icon {
+  mask-image: var(--md-icon-important);
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   行内代码
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md :not(pre) > code {
+  margin: 0 0.04em;
+  padding: 0.12em 0.36em;
+  border: 0;
+  border-radius: var(--md-radius-inline);
+  color: var(--md-text-inline-code);
+  background: var(--md-surface-inline-code);
+  box-shadow: none;
+  font-family: var(--md-font-code);
+  font-size: 0.9em;
+  font-variant-ligatures: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   代码块 · 骨架
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md-code {
+  position: relative;
+  margin: var(--md-flow-block) 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--md-radius-code);
+  background: var(--md-surface-code);
+  box-shadow: inset 0 0 0 1px var(--md-line-code);
+  font-family: var(--md-font-code);
+  font-size: var(--md-size-code);
+  line-height: var(--md-leading-code);
+}
+
+.md-code__head {
+  display: flex;
+  align-items: center;
+  gap: var(--md-space-3);
+  padding: 0.4rem 0.5rem 0.4rem 0.85rem;
+  border-bottom: 1px solid var(--md-line-code);
+  background: var(--md-surface-code-head);
+}
+
+.md-code__file {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--md-text-muted);
+  font-family: var(--md-font-code);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.md-code__lang {
+  flex: none;
+  padding: 0.1rem 0.45rem;
+  border: 0;
+  border-radius: var(--md-radius-pill);
+  color: var(--md-text-subtle);
+  background: color-mix(in oklab, var(--md-text) 7%, transparent);
+  font-family: var(--md-font-code);
+  font-size: 0.625rem;
+  font-weight: var(--md-weight-label);
+  letter-spacing: var(--md-tracking-caps);
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.md-code__spacer {
+  flex: 1;
+}
+
+.md-code__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--md-space-2);
+  flex: 0 0 auto;
+}
+
+.md-code__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0.2em 0.5em;
+  border: 0;
+  border-radius: var(--md-radius-inline);
+  color: var(--md-text-subtle);
+  background: transparent;
+  font-family: var(--md-font);
+  font-size: 0.72rem;
+  line-height: 1.6;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--md-dur-hover) var(--md-ease),
+    background var(--md-dur-hover) var(--md-ease);
+}
+
+.md-code__btn:hover {
+  color: var(--md-text);
+  background: color-mix(in oklab, var(--md-text) 7%, transparent);
+}
+
+.md-code__btn:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--accent-fill) 55%, transparent);
+  outline-offset: 1px;
+}
+
+.md-code__btn[aria-pressed='true'] {
+  color: var(--md-text-accent);
+  background: color-mix(in oklab, var(--accent-fill) 13%, transparent);
+}
+
+.md-code[data-copy-state='copied'] .md-code__btn--copy {
+  color: var(--success);
+}
+
+/* ── 代码体 ─────────────────────────────────────────────────────────── */
+
+.md-code__body {
+  overflow-x: auto;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: thin;
+}
+
+.md-code__body::-webkit-scrollbar {
+  height: 8px;
+}
+
+.md-code__body::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--scrollbar-thumb);
+  background-clip: padding-box;
+}
+
+.md-code__body::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: padding-box;
+}
+
+/* 行式代码体（逐行 DOM：只读预览）*/
+
+.md-code__shiki {
+  display: block;
+}
+
+.md-code__lines {
+  margin: 0;
+  padding: var(--md-space-4) 0;
+  list-style: none;
+  counter-reset: md-line;
+  font-family: var(--md-font-code);
+  font-size: var(--md-size-code);
+  line-height: var(--md-leading-code);
+}
+
+.md-code__line {
+  display: grid;
+  grid-template-columns: 3.2em minmax(0, 1fr);
+  column-gap: var(--md-space-3);
+  padding: 0 var(--md-space-4) 0 0;
+}
+
+.md-code__no {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding-right: var(--md-space-2);
+  color: var(--md-code-line-number);
+  background: var(--md-surface-code);
+  text-align: right;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.md-code__no::after {
+  content: counter(md-line);
+  counter-increment: md-line;
+}
+
+.md-code__text {
+  white-space: pre;
+  tab-size: 2;
+}
+
+/* diff 与高亮行 */
+.md-code__line[data-line-kind='add'] {
+  background: var(--md-code-diff-add-bg);
+}
+
+.md-code__line[data-line-kind='del'] {
+  background: var(--md-code-diff-del-bg);
+}
+
+.md-code__line[data-line-kind='hunk'] {
+  background: var(--md-code-diff-mark);
+}
+
+.md-code__line[data-highlighted='true'] {
+  background: var(--md-code-line-hl-bg);
+  box-shadow: inset 2px 0 0 var(--md-text-accent);
+}
+
+.md-code__line[data-line-kind='add'] .md-code__no {
+  background: color-mix(in oklab, var(--success) 12%, var(--md-surface-code));
+}
+
+.md-code__line[data-line-kind='del'] .md-code__no {
+  background: color-mix(in oklab, var(--danger) 12%, var(--md-surface-code));
+}
+
+.md-code__line[data-line-kind='hunk'] .md-code__no {
+  background: color-mix(in oklab, var(--md-text) 9%, var(--md-surface-code));
+}
+
+.md-code__sign {
+  color: var(--md-text-subtle);
+  user-select: none;
+}
+
+.md-code__line[data-line-kind='add'] .md-code__sign {
+  color: var(--success);
+}
+
+.md-code__line[data-line-kind='del'] .md-code__sign {
+  color: var(--danger);
+}
+
+/* 终端变体：没有行号列，提示符由源码本身提供；正文补回左侧留白，避免贴边 */
+.md-code[data-code-variant='terminal'] .md-code__line {
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: var(--md-space-4);
+}
+
+.md-code[data-code-variant='terminal'] .md-code__no {
+  display: none;
+}
+
+/* 无行号变体 */
+.md-code[data-line-numbers='false'] .md-code__line {
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: var(--md-space-4);
+}
+
+.md-code[data-line-numbers='false'] .md-code__no {
+  display: none;
+}
+
+/* ── 开关：自动换行 / 折叠 ──────────────────────────────────────────── */
+
+.md-code[data-wrap='true'] .md-code__text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.md-code[data-collapsed='true'] .md-code__body {
+  display: none;
+}
+
+/* 复制按钮的取数载体：不进布局，只放编码后的源码 */
+.md-code__raw {
+  display: none;
+}
+
+/* ── 语法着色（shiki 的 --shiki-* 由 code-block.css 注入，此处只管令牌）── */
+
+.md-code .tok-kw {
+  color: var(--md-syntax-keyword);
+}
+.md-code .tok-str {
+  color: var(--md-syntax-string);
+}
+.md-code .tok-num {
+  color: var(--md-syntax-number);
+}
+.md-code .tok-com {
+  color: var(--md-syntax-comment);
+  font-style: italic;
+}
+.md-code .tok-fn {
+  color: var(--md-syntax-function);
+}
+.md-code .tok-tag {
+  color: var(--md-syntax-tag);
+}
+.md-code .tok-attr {
+  color: var(--md-syntax-attribute);
+}
+.md-code .tok-var {
+  color: var(--md-syntax-variable);
+}
+.md-code .tok-op {
+  color: var(--md-syntax-operator);
+}
+.md-code .tok-const {
+  color: var(--md-syntax-constant);
+}
+.md-code .tok-punct {
+  color: var(--md-syntax-punctuation);
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   表格
+   ---------------------------------------------------------------------------
+   两个渲染面的容器与表格元素来源不同：
+     只读预览  .md-table-wrap > table.md-table          （我们自己产出）
+     富编辑器  .md .tableWrapper > table                （prosemirror-tables 的
+                                                          TableView 自建 DOM，
+                                                          会绕过节点的 toDOM）
+   所以表格规则一律挂在 `.md table` 上 —— 渲染层里的 <table> 只可能是
+   Markdown 表格，不需要再靠类名区分。
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md-table-wrap,
+.md .tableWrapper {
+  position: relative;
+  margin: var(--md-flow-block) 0;
+  overflow-x: auto;
+  border-radius: var(--md-radius-block);
+  background: var(--md-surface);
+  box-shadow: inset 0 0 0 1px var(--md-line-table);
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: thin;
+}
+
+.md-table-wrap--tall {
+  max-height: min(68vh, 26rem);
+  overflow: auto;
+}
+
+.md-table-wrap::-webkit-scrollbar,
+.md .tableWrapper::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+
+.md-table-wrap::-webkit-scrollbar-thumb,
+.md .tableWrapper::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--scrollbar-thumb);
+  background-clip: padding-box;
+}
+
+.md-table-wrap::-webkit-scrollbar-thumb:hover,
+.md .tableWrapper::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: padding-box;
+}
+
+.md table {
+  width: 100%;
+  max-width: 100%;
+  border: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--md-text);
+  font-size: 0.9375em;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+
+.md th,
+.md td {
+  min-width: 6rem;
+  padding: 0.58em 0.8em;
+  border: 0;
+  border-bottom: 0;
+  border-right: 0;
+  text-align: left;
+  vertical-align: top;
+}
+
+/*
+ * 表头。
+ *
+ * 只读预览把表头放在 <thead>；ProseMirror 的表格是「所有行都在 <tbody>，
+ * 首行单元格是 <th>」，两条都要覆盖，否则编辑态的表头既没有底色也不吸顶。
+ */
+.md thead th,
+.md tbody tr:first-child > th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  color: var(--md-text);
+  background: var(--md-surface-table-head);
+  font-weight: var(--md-weight-label);
+  box-shadow: inset 0 -1px 0 var(--md-line-table);
+}
+
+.md tbody tr {
+  transition: background var(--md-dur-hover) var(--md-ease);
+}
+
+/* 悬停反馈必须压过斑马纹：奇数行靠顺序，偶数行靠更高的特指度。 */
+.md tbody tr:hover,
+.md-table--zebra tbody tr:nth-child(even):hover {
+  background: var(--md-table-row-hover);
+}
+
+.md-table--zebra tbody tr:nth-child(even) {
+  background: var(--md-table-zebra);
+}
+
+.md tbody tr + tr > * {
+  box-shadow: inset 0 1px 0 var(--md-line-table);
+}
+
+.md tbody tr:last-child > * {
+  box-shadow: none;
+}
+
+/* 首列作键列：标出这一行的身份 */
+.md tbody tr > :first-child {
+  color: var(--md-text);
+  font-weight: var(--md-weight-label);
+}
+
+.md :is(th, td)[align='left'] {
+  text-align: left;
+}
+
+.md :is(th, td)[align='center'] {
+  text-align: center;
+}
+
+.md :is(th, td)[align='right'] {
+  text-align: right;
+}
+
+.md :is(td, th) > :first-child {
+  margin-top: 0;
+}
+
+.md :is(td, th) > :last-child {
+  margin-bottom: 0;
+}
+
+.md-nowrap {
+  white-space: nowrap;
+}
+
+/* 单元格内的行内元素收紧一档 */
+.md :is(td, th) > code {
+  padding: 0.08em 0.3em;
+  font-size: 0.86em;
+}
+
+.md :is(td, th) > mark {
+  padding: 0.02em 0.2em;
+}
+
+.md table caption {
+  padding: 0 0 0.6em;
+  color: var(--md-text-subtle);
+  font-size: var(--md-size-caption);
+  text-align: left;
+}
+
+.md-table--caption-bottom caption {
+  padding: 0.6em 0 0;
+  caption-side: bottom;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   源码对照（设计稿样张用）
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--md-space-5);
+  margin: var(--md-flow-block) 0;
+}
+
+.md-pair__panel {
+  min-width: 0;
+  margin: 0;
+}
+
+.md-pair__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  margin-bottom: 0.45rem;
+  color: var(--md-text-subtle);
+  font-size: 0.6875rem;
+  font-weight: var(--md-weight-label);
+  letter-spacing: var(--md-tracking-caps);
+  text-transform: uppercase;
+}
+
+.md-source {
+  margin: 0;
+  padding: var(--md-space-4) var(--md-space-5);
+  overflow-x: auto;
+  border-radius: var(--md-radius-block);
+  color: var(--md-source-text);
+  background: var(--md-surface-source);
+  box-shadow: inset 0 0 0 1px var(--md-line);
+  font-family: var(--md-font-code);
+  font-size: 0.8125rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+  white-space: pre-wrap;
+}
+
+.md-source em {
+  color: var(--md-source-marker);
+  font-style: normal;
+}
+
+.md-pair__out {
+  min-width: 0;
+  padding: var(--md-space-4) var(--md-space-5);
+  border-radius: var(--md-radius-block);
+  background: var(--md-surface);
+  box-shadow: inset 0 0 0 1px var(--md-line);
+}
+
+.md-pair__out > :first-child {
+  margin-top: 0;
+}
+
+.md-pair__out > :last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 900px) {
+  .md-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   图片与图示
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: var(--md-flow-block) auto;
+  border-radius: var(--md-radius-block);
+}
+
+.md p:has(> img:only-child) {
+  line-height: 0;
+}
+
+.md p > img:only-child {
+  margin: 0 auto;
+}
+
+.md figure {
+  margin: var(--md-flow-block) 0;
+}
+
+.md figure img {
+  box-shadow: inset 0 0 0 1px var(--md-line);
+}
+
+.md figcaption {
+  margin-top: 0.55em;
+  color: var(--md-text-subtle);
+  font-size: var(--md-size-caption);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.md-diagram {
+  margin: var(--md-flow-block) 0;
+  padding: var(--md-space-5);
+  border-radius: var(--md-radius-block);
+  background: var(--md-surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--md-line);
+}
+
+.md-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* 图片加载态 / 失败态（应用侧 DOM） */
+.md img[data-image-state='loading'] {
+  width: 100%;
+  min-height: 64px;
+  background: var(--md-surface-raised);
+  box-shadow: none;
+}
+
+.md img[data-image-state='error'] {
+  min-width: min(100%, 220px);
+  min-height: 40px;
+  padding: 10px 12px;
+  border: 1px dashed var(--md-line);
+  color: var(--md-text-muted);
+  background: var(--md-surface-raised);
+  box-shadow: none;
+}
+
+.md img.image-delete-armed {
+  outline: 2px solid color-mix(in oklab, var(--danger) 68%, transparent);
+  outline-offset: 3px;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   折叠
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md-details {
+  margin: var(--md-flow-block) 0;
+  overflow: hidden;
+  border-radius: var(--md-radius-block);
+  background: var(--md-surface-raised);
+  box-shadow: inset 0 0 0 1px var(--md-line);
+}
+
+.md-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  min-height: 40px;
+  padding: 0 0.9rem;
+  cursor: pointer;
+  color: var(--md-text);
+  list-style: none;
+  font-weight: var(--md-weight-label);
+}
+
+.md-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.md-details > summary::before {
+  width: 0.85em;
+  height: 0.85em;
+  flex: none;
+  background: currentColor;
+  content: '';
+  mask-image: var(--md-icon-chevron);
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+  opacity: 0.65;
+  transition: transform var(--md-dur-hover) var(--md-ease);
+}
+
+.md-details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.md-details__body {
+  padding: 0.2rem 0.9rem 0.9rem;
+}
+
+.md-details__body > :first-child {
+  margin-top: 0;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   定义列表
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md dl {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) minmax(0, 1fr);
+  margin: var(--md-flow-block) 0;
+  overflow: hidden;
+  border-radius: var(--md-radius-block);
+  background: var(--md-surface-raised);
+  box-shadow: inset 0 0 0 1px var(--md-line);
+}
+
+.md dt,
+.md dd {
+  min-width: 0;
+  margin: 0;
+  padding: 0.62em 0.85em;
+}
+
+.md dt {
+  overflow: hidden;
+  color: var(--md-text-muted);
+  background: var(--md-surface-table-head);
+  font-weight: var(--md-weight-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.md dd {
+  overflow-wrap: anywhere;
+}
+
+.md dt + dd {
+  box-shadow: inset 0 1px 0 var(--md-line);
+}
+
+@media (max-width: 720px) {
+  .md dl {
+    display: block;
+  }
+
+  .md dd {
+    box-shadow: inset 0 1px 0 var(--md-line);
+  }
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   行内标记
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md strong {
+  font-weight: var(--md-weight-strong);
+}
+
+.md em {
+  font-style: italic;
+}
+
+.md s,
+.md del {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, currentColor, transparent 32%);
+}
+
+.md ins {
+  padding: 0 0.12em;
+  border-radius: var(--md-radius-inline);
+  background: var(--md-ins-bg);
+  text-decoration: none;
+}
+
+.md u {
+  text-decoration: underline;
+  text-decoration-color: var(--md-underline);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.16em;
+}
+
+.md mark {
+  padding: 0.06em 0.28em;
+  border-radius: var(--md-radius-inline);
+  color: var(--md-text);
+  background: linear-gradient(180deg, transparent 22%, var(--md-mark-bg) 22%);
+}
+
+.md kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.9em;
+  padding: 0.14em 0.5em;
+  border: 1px solid var(--md-kbd-line);
+  border-bottom-width: 2px;
+  border-radius: var(--md-radius-inline);
+  color: var(--md-text);
+  background: var(--md-kbd-bg);
+  box-shadow: inset 0 -1px 0 var(--md-kbd-shadow);
+  font-family: var(--md-font-code);
+  font-size: 0.78em;
+  font-weight: var(--md-weight-label);
+  line-height: 1.35;
+  vertical-align: 0.08em;
+}
+
+.md abbr[title] {
+  cursor: help;
+  text-decoration: underline dotted var(--md-text-subtle);
+  text-underline-offset: 0.16em;
+}
+
+.md sup,
+.md sub {
+  position: relative;
+  font-size: 75%;
+  line-height: 0;
+  vertical-align: baseline;
+}
+
+.md sup {
+  top: -0.5em;
+}
+
+.md sub {
+  bottom: -0.25em;
+}
+
+.md samp,
+.md tt {
+  padding: 0.08em 0.28em;
+  border-radius: var(--md-radius-inline);
+  background: var(--md-surface-inline-code);
+  font-family: var(--md-font-code);
+  font-size: 0.9em;
+}
+
+.md var {
+  padding: 0.08em 0.28em;
+  border-radius: var(--md-radius-inline);
+  background: var(--md-surface-inline-code);
+  font-family: var(--md-font-code);
+  font-size: 0.9em;
+  font-style: italic;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   链接
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md a {
+  color: var(--md-text-accent);
+  text-decoration: none;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
+}
+
+.md a:hover {
+  text-decoration: underline;
+}
+
+.md a[href$='.md'],
+.md a[href*='.md#'],
+.md a[href$='.markdown'],
+.md a[href*='.markdown#'] {
+  text-decoration-style: dotted;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   脚注
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md .footnote-ref {
+  padding: 0 0.15em;
+  color: var(--md-text-accent);
+  font-size: 0.74em;
+  font-weight: var(--md-weight-strong);
+  line-height: 0;
+  text-decoration: none;
+  vertical-align: super;
+}
+
+.md .footnotes {
+  margin-top: 2.2em;
+  padding-top: 0.9em;
+  border-top: 1px solid var(--md-line);
+  color: var(--md-text-muted);
+  font-size: 0.9em;
+}
+
+.md .footnotes h4 {
+  margin: 0 0 0.6em;
+  color: var(--md-text);
+  font-size: 0.86em;
+  font-weight: var(--md-weight-strong);
+}
+
+.md .footnotes ol {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.md .footnotes li {
+  margin: 0.3em 0;
+}
+
+.md .footnotes li p {
+  display: inline;
+  margin: 0;
+}
+
+.md .footnote-backref {
+  margin-left: 0.25em;
+  color: var(--md-text-accent);
+  font-size: 0.82em;
+  line-height: 0;
+  text-decoration: none;
+  vertical-align: super;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   公式
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md-math {
+  font-family: var(--md-font-math);
+  font-style: italic;
+}
+
+.md-math__block {
+  margin: var(--md-flow-block) 0;
+  padding: var(--md-space-5);
+  overflow-x: auto;
+  border-radius: var(--md-radius-block);
+  background: var(--md-surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--md-line);
+  font-size: 1.08em;
+  text-align: center;
+}
+
+.md-frac {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: -0.45em;
+  text-align: center;
+  font-style: italic;
+}
+
+.md-frac > span:first-child {
+  padding: 0 0.35em;
+  border-bottom: 1px solid currentColor;
+}
+
+.md-frac > span:last-child {
+  padding: 0 0.35em;
+}
+
+/* KaTeX 输出直接复用同一套表面与墨色 */
+.md .katex {
+  color: var(--md-text);
+  font-size: 1.04em;
+}
+
+.md .katex-display {
+  margin: var(--md-flow-block) 0;
+  padding: var(--md-space-5) 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: var(--md-radius-block);
+  background: var(--md-surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--md-line);
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   扩展块
+   ═════════════════════════════════════════════════════════════════════════ */
+
+.md-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0.12em 0.55em;
+  border-radius: var(--md-radius-pill);
+  color: var(--md-text-muted);
+  background: var(--md-surface-inline-code);
+  font-size: var(--md-size-caption);
+  font-weight: var(--md-weight-label);
+  vertical-align: 0.12em;
+}
+
+.md-badge--accent {
+  color: var(--md-text-accent);
+  background: color-mix(in oklab, var(--accent-fill) 12%, transparent);
+}
+
+.md-badge--success {
+  color: var(--success);
+  background: color-mix(in oklab, var(--success) 14%, transparent);
+}
+
+.md-badge--warning {
+  color: var(--warning);
+  background: color-mix(in oklab, var(--warning) 16%, transparent);
+}
+
+.md-badge--danger {
+  color: var(--danger);
+  background: color-mix(in oklab, var(--danger) 14%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md *,
+  .md *::before,
+  .md *::after {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+  }
+}
+
+/* ═════════════════════════════════════════════════════════════════════════
+   APP DOM ADAPTER
+   ---------------------------------------------------------------------------
+   以下是「同一套设计、不同的 DOM」的适配：富编辑器（ProseMirror）不能像静态
+   渲染那样逐行产出 <li>，它的代码块是一整块可编辑文本 + 高亮层；表格由
+   prosemirror-tables 包在 .tableWrapper 里。适配层只做结构映射，视觉值仍然
+   全部来自上面的令牌与规则。
+   ═════════════════════════════════════════════════════════════════════════ */
+
+/* ── 可编辑代码块：gutter + 叠加层 ─────────────────────────────────── */
+
+.md-code[data-variant='editor'] .md-code__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--md-space-3);
+  padding: var(--md-space-4) 0;
+}
+
+/* 行号是设置项：只有外壳声明要行号、且不是终端变体时才让出 3.2em 的 gutter */
+.preview-edit-shell[data-code-line-numbers='true']
+  .md-code[data-variant='editor'][data-code-variant='code']
+  .md-code__body,
+.preview-edit-shell[data-code-line-numbers='true']
+  .md-code[data-variant='editor'][data-code-variant='diff']
+  .md-code__body {
+  grid-template-columns: 3.2em minmax(0, 1fr);
+}
+
+.md-code__gutter {
+  display: none;
+  grid-column: 1;
+  padding-right: var(--md-space-2);
+  color: var(--md-code-line-number);
+  font-family: var(--md-font-code);
+  font-size: var(--md-size-code);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--md-leading-code);
+  text-align: right;
+  white-space: pre;
+  user-select: none;
+}
+
+.preview-edit-shell[data-code-line-numbers='true']
+  .md-code[data-variant='editor'][data-code-variant='code']
+  .md-code__gutter,
+.preview-edit-shell[data-code-line-numbers='true']
+  .md-code[data-variant='editor'][data-code-variant='diff']
+  .md-code__gutter {
+  display: block;
+}
+
+.md-code__stage {
+  position: relative;
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: thin;
+}
+
+.preview-edit-shell[data-code-line-numbers='true']
+  .md-code[data-variant='editor'][data-code-variant='code']
+  .md-code__stage,
+.preview-edit-shell[data-code-line-numbers='true']
+  .md-code[data-variant='editor'][data-code-variant='diff']
+  .md-code__stage {
+  grid-column: 2;
+}
+
+/* 终端与无行号的编辑器代码块：没有 gutter，正文自己补左留白 */
+.md-code[data-variant='editor'][data-code-variant='terminal'] .md-code__highlight,
+.md-code[data-variant='editor'][data-code-variant='terminal'] .md-code__editor {
+  padding-left: var(--md-space-4);
+}
+
+.md-code__stage::-webkit-scrollbar {
+  height: 8px;
+}
+
+.md-code__stage::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--scrollbar-thumb);
+  background-clip: padding-box;
+}
+
+.md-code__highlight,
+.md-code__editor {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: max-content;
+  margin: 0;
+  padding: 0 var(--md-space-4) 0 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  font-family: var(--md-font-code);
+  font-size: var(--md-size-code);
+  font-variant-ligatures: none;
+  line-height: var(--md-leading-code);
+  tab-size: 2;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+  text-decoration: none;
+}
+
+.md-code__highlight {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  color: var(--md-text);
+}
+
+.md-code__editor {
+  position: relative;
+  z-index: 2;
+  color: transparent;
+  caret-color: var(--md-text);
+  outline: none;
+  -webkit-text-fill-color: transparent;
+}
+
+.md-code__editor ::selection {
+  color: transparent;
+  background: color-mix(in oklab, var(--accent-fill) 24%, transparent);
+}
+
+/*
+ * diff / 高亮行底色。
+ *
+ * 可编辑代码块是一整块文本，没有逐行元素，所以底色画在一层绝对定位的行条上：
+ * 行高是常量（--md-leading-code × --md-size-code），第 N 行的偏移就是
+ * N × 行高，不需要测量 DOM。
+ */
+.md-code__rows {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.md-code__rows > i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: block;
+  height: calc(var(--md-leading-code) * 1em);
+  top: calc(var(--line-index) * var(--md-leading-code) * 1em);
+}
+
+.md-code__rows > i[data-line-kind='add'] {
+  background: var(--md-code-diff-add-bg);
+}
+
+.md-code__rows > i[data-line-kind='del'] {
+  background: var(--md-code-diff-del-bg);
+}
+
+.md-code__rows > i[data-line-kind='hunk'] {
+  background: var(--md-code-diff-mark);
+}
+
+.md-code__rows > i[data-highlighted='true'] {
+  background: var(--md-code-line-hl-bg);
+  box-shadow: inset 2px 0 0 var(--md-text-accent);
+}
+
+.md-code[data-wrap='true'] .md-code__highlight,
+.md-code[data-wrap='true'] .md-code__editor {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* ── 表格：prosemirror-tables 的包装器 ─────────────────────────────── */
+
+.md .tableWrapper {
+  margin: var(--md-flow-block) 0;
+  overflow-x: auto;
+  border-radius: var(--md-radius-block);
+  background: var(--md-surface);
+  box-shadow: inset 0 0 0 1px var(--md-line-table);
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: thin;
+}
+
+.md .tableWrapper::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+
+.md .tableWrapper::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--scrollbar-thumb);
+  background-clip: padding-box;
+}
+
+.md .tableWrapper > table {
+  margin: 0;
+  box-shadow: none;
+}
+
+/*
+ * 长表：容器内滚动 + 表头吸顶。
+ *
+ * 编辑器里没有 React 那层「已知行数」的判断，所以用 :has() 数第 9 行 ——
+ * 只有真的超过 8 行才把容器变成滚动视口，短表不受影响。
+ */
+.md .tableWrapper:has(tbody tr:nth-child(9)) {
+  max-height: min(68vh, 26rem);
+  overflow: auto;
+}
+
+.md > table {
+  margin: var(--md-flow-block) 0;
+  overflow: hidden;
+  border-radius: var(--md-radius-block);
+  background: var(--md-surface);
+  box-shadow: inset 0 0 0 1px var(--md-line-table);
+}
+
+.md .selectedCell::after {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  content: '';
+  background: color-mix(in oklab, var(--accent-fill) 10%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--accent-fill) 50%, transparent);
+}
+
+.md .column-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  bottom: 0;
+  z-index: 20;
+  width: 4px;
+  pointer-events: none;
+  background: var(--md-text-accent);
+}
+
+.md.resize-cursor {
+  cursor: col-resize;
+}

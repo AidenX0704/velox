@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import '../../markdown-render/index.css'
 import { useMarkdownRender } from '../markdown/useMarkdownRender'
+import { markDocumentVisible } from '../../../app/markDocumentVisible'
 import {
   isLocalDocumentHref,
   openEditorLink,
@@ -46,6 +48,10 @@ export function MarkdownPreview({
     showCodeBlockLineNumbers
   })
   const [linkPreview, setLinkPreview] = useState<LinkPreviewCardState | null>(null)
+
+  useEffect(() => {
+    markDocumentVisible(currentPath)
+  }, [content, currentPath])
 
   useEffect(() => {
     if (!anchorTarget || !rootRef.current) {
@@ -103,7 +109,7 @@ export function MarkdownPreview({
   return (
     <article
       ref={rootRef}
-      className="markdown markdown-preview"
+      className="md markdown-preview"
       onClick={(event) => {
         if ((event.target as HTMLElement | null)?.closest('.document-link-preview-card')) {
           return

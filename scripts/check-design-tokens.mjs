@@ -62,13 +62,33 @@ if (/outline:\s*none/.test(allCss) && !/box-shadow:\s*\n?\s*inset 0 0 0 1\.5px/.
   errors.push('检测到 outline: none，但没有双环 box-shadow 焦点样式')
 }
 
-/* 5. every transition should use a shared easing token */
+/* 5. 渲染层组件不得写字面色值 —— 换肤只能改令牌 */
+const renderComponentFiles = cssFiles.filter((file) =>
+  /modules\/markdown-render\/(content|surface)\.css$/.test(file)
+)
+
+for (const file of renderComponentFiles) {
+  const lines = read(file)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+
+  lines.forEach((line, index) => {
+    if (/#[0-9a-fA-F]{3,8}\b|\brgba?\(/.test(line)) {
+      errors.push(
+        `${file}:${index + 1} 渲染组件层出现字面色值，请把它提到 tokens.css 的 --md-* 令牌`
+      )
+    }
+  })
+}
+
+/* 6. every transition should use a shared easing token */
 const rawTransitions = allCss
   .split('\n')
   .filter((line) => line.includes('transition:'))
-  // `var(--ease-out-quart)` contains the substring "ease-out"; only bare
-  // keywords are a problem.
-  .filter((line) => !line.includes('var(--ease'))
+  // Token references are not easing keywords: `var(--ease-out-quart)` and
+  // `var(--md-ease)` both resolve to a shared token, so strip every `var(--…)`
+  // before looking for a *bare* keyword.
+  .map((line) => line.replace(/var\(--[\w-]+\)/g, ''))
   .filter((line) =>
     /transition:[^;]*\b(ease|ease-in|ease-out|ease-in-out|linear)\b[^;]*;/.test(line)
   )

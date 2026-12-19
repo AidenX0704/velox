@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useMemo, useRef, useState } from 'react'
 import 'katex/dist/katex.min.css'
 import 'markdown-it-texmath/css/texmath.css'
 import 'prosemirror-view/style/prosemirror.css'
@@ -8,10 +8,20 @@ import { FormatToolbar } from './rich/FormatToolbar'
 import { RichMarkdownEditor } from './rich/RichMarkdownEditor'
 import { DocumentOutline } from './outline/DocumentOutline'
 import { collectHeadingAnchors, type HeadingAnchor } from './rendering/headingAnchors'
-import {
-  SourceMarkdownEditor,
-  type SourceMarkdownEditorHandle
-} from './source/SourceMarkdownEditor'
+import type { SourceMarkdownEditorHandle } from './source/SourceMarkdownEditor'
+
+/**
+ * CodeMirror and ProseMirror are ~915 KB and ~720 KB of minified JS. They were
+ * imported side by side behind a single lazy boundary, so opening any document
+ * paid for both — even though the default mode (`preview-edit`) never touches
+ * CodeMirror. The source editor now gets its own chunk and is only fetched
+ * when the user actually switches to source mode.
+ */
+const SourceMarkdownEditor = lazy(() =>
+  import('./source/SourceMarkdownEditor').then((module) => ({
+    default: module.SourceMarkdownEditor
+  }))
+)
 
 interface MarkdownEditorProps {
   mode: EditorMode
@@ -74,26 +84,29 @@ export function MarkdownEditor({
             activeHeadingIndex={sourceActiveHeadingIndex}
             onHeadingSelect={(heading) => sourceEditorRef.current?.scrollToLine(heading.line)}
           />
-          <SourceMarkdownEditor
-            ref={sourceEditorRef}
-            value={content}
-            wordWrap={settings.wordWrap}
-            showLineNumbers={settings.showLineNumbers}
-            fontSize={settings.editorFontSize}
-            lineHeight={settings.editorLineHeight}
-            onChange={onChange}
-            onCursorChange={onCursorChange}
-            onScrollRatioChange={() => {
-              setSourceVisibleLine(sourceEditorRef.current?.getVisibleLine() ?? 1)
-            }}
-            initialScrollTop={initialScrollTop}
-            onScrollTopChange={onScrollTopChange}
-            searchQuery={searchQuery}
-            searchCaseSensitive={searchCaseSensitive}
-            activeSearchMatchIndex={activeSearchMatchIndex}
-            searchNavigationRequestId={searchNavigationRequestId}
-            onSearchMatchCountChange={onSearchMatchCountChange}
-          />
+          <Suspense fallback={<SourceEditorFallback />}>
+            <SourceMarkdownEditor
+              ref={sourceEditorRef}
+              value={content}
+              currentPath={currentPath}
+              wordWrap={settings.wordWrap}
+              showLineNumbers={settings.showLineNumbers}
+              fontSize={settings.editorFontSize}
+              lineHeight={settings.editorLineHeight}
+              onChange={onChange}
+              onCursorChange={onCursorChange}
+              onScrollRatioChange={() => {
+                setSourceVisibleLine(sourceEditorRef.current?.getVisibleLine() ?? 1)
+              }}
+              initialScrollTop={initialScrollTop}
+              onScrollTopChange={onScrollTopChange}
+              searchQuery={searchQuery}
+              searchCaseSensitive={searchCaseSensitive}
+              activeSearchMatchIndex={activeSearchMatchIndex}
+              searchNavigationRequestId={searchNavigationRequestId}
+              onSearchMatchCountChange={onSearchMatchCountChange}
+            />
+          </Suspense>
         </div>
       </div>
     )
@@ -135,4 +148,20 @@ function findHeadingIndexAtOrBeforeLine(anchors: HeadingAnchor[], line: number):
   }
 
   return currentIndex
+}
+
+/** Placeholder while the CodeMirror chunk is fetched for source mode. */
+function SourceEditorFallback(): React.JSX.Element {
+  return (
+    <div className="editor-loading" aria-label="正在加载源码编辑器">
+      <div className="editor-loading-body editor-loading-body--single">
+        <div className="editor-loading-column">
+          <span />
+          <span />
+          <span />
+          <span />
+        </div>
+      </div>
+    </div>
+  )
 }

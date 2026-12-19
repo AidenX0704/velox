@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
@@ -15,6 +15,7 @@ import {
 import type { DecorationSet } from '@codemirror/view'
 import type { CursorPosition } from '../model/types'
 import { findTextSearchMatches } from '../services/documentSearch'
+import { markDocumentVisible } from '../../../app/markDocumentVisible'
 
 function wrapSelection(view: EditorView, before: string, after: string): boolean {
   const { from, to } = view.state.selection.main
@@ -176,6 +177,7 @@ const markdownKeymap = keymap.of([
 
 interface SourceMarkdownEditorProps {
   value: string
+  currentPath?: string
   wordWrap: boolean
   showLineNumbers: boolean
   fontSize: number
@@ -206,6 +208,7 @@ export const SourceMarkdownEditor = forwardRef<
 >(function SourceMarkdownEditor(
   {
     value,
+    currentPath,
     wordWrap,
     showLineNumbers,
     fontSize,
@@ -225,6 +228,7 @@ export const SourceMarkdownEditor = forwardRef<
 ): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
+  const [surfaceReady, setSurfaceReady] = useState(false)
   const onChangeRef = useRef(onChange)
   const onCursorChangeRef = useRef(onCursorChange)
   const onScrollRatioChangeRef = useRef(onScrollRatioChange)
@@ -379,6 +383,7 @@ export const SourceMarkdownEditor = forwardRef<
     })
 
     viewRef.current = view
+    setSurfaceReady(true)
     view.scrollDOM.addEventListener('scroll', handleScroll, { passive: true })
     onCursorChangeRef.current(getCursorPosition(view))
 
@@ -387,8 +392,17 @@ export const SourceMarkdownEditor = forwardRef<
       view.scrollDOM.removeEventListener('scroll', handleScroll)
       view.destroy()
       viewRef.current = null
+      setSurfaceReady(false)
     }
   }, [])
+
+  useEffect(() => {
+    if (!surfaceReady) {
+      return
+    }
+
+    markDocumentVisible(currentPath)
+  }, [surfaceReady, currentPath])
 
   useEffect(() => {
     const view = viewRef.current

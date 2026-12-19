@@ -164,10 +164,17 @@ soft, large-radius shadow that reads as ambient occlusion, plus a hairline:
 Borderless tray: `background: color-mix(canvas, #1c1b19 3%)` with a 1px inner
 shadow at rest. **Focus adds the double ring** — never `outline`.
 
-### Menus / selects / tooltips
+### Menus / selects
 Floating surface (`--surface-overlay`), 8px radius, 4px inner padding, items are
 6px-radius rows that highlight with `currentColor` at 8%. Menus close on item
 activation, outside pointer-down, Esc, resize and window blur.
+
+### Tooltips
+**None.** No control shows a hover or focus tooltip — no primitive, no `title`
+hint on buttons or icons. Meaning lives in the control itself (icon shape,
+label, active state) plus `aria-label` for assistive technology, so nothing is
+discoverable only by hovering. Truncated text keeps its native `title` fallback
+as an overflow affordance, not as a tooltip layer.
 
 ### Code blocks
 `--code-bg` (canvas −3.5%), 10px radius, 1px inset hairline, headers hold the
